@@ -1,0 +1,28 @@
+export { CoreBridge, bridge, type CoreBridgeOptions, DEFAULT_OPTIONS } from './bridge';
+export type {
+  CoreError,
+  CoreEvent,
+  CoreEventListener,
+  CoreEventMap,
+  CoreMethod,
+  CoreMethod as CoreMethodType,
+  DeviceInfo,
+  IPCError,
+  IPCEvent,
+  IPCRequest,
+  IPCResponse,
+  PingResult,
+  AppInfo,
+  HotkeyStatus,
+  KeychainResult,
+  AudioStart,
+  AudioSummary,
+  AudioLevel,
+  AudioRecordErrorPayload,
+  ProviderSmokeResult,
+  ProviderSmokeResponse,
+  CoreReadyPayload,
+  HotkeyTriggeredPayload,
+  CoreEventName,
+} from './contract';
+export { CORE_METHODS, CORE_EVENTS, PROTOCOL_VERSION } from './contract';

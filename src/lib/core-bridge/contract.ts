@@ -1,0 +1,216 @@
+// IPC contract types mirroring core/internal/ipc/protocol.go and the Go core
+// handler registrations (core/cmd/ainote-core/main.go).
+//
+// When a method or event name changes in Go, update it here too and the
+// contract test (contract.test.ts) will verify the renderer side stays in sync.
+
+export const PROTOCOL_VERSION = 1;
+
+// Outgoing envelope: UI -> Go core
+export interface IPCRequest {
+  v: number;
+  id: string;
+  method: string;
+  params?: unknown;
+}
+
+// Incoming envelope: Go core -> UI (core.response)
+export interface IPCResponse<T = unknown> {
+  id: string;
+  ok: boolean;
+  result?: T;
+  error?: IPCError;
+}
+
+export interface IPCError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+// Incoming envelope: Go core -> UI (core.event)
+export interface IPCEvent<T = unknown> {
+  event: string;
+  payload: T;
+}
+
+// Normalized core error surfaced to the UI.
+export interface CoreError {
+  code: string;
+  message: string;
+  details?: unknown;
+}
+
+// ----- Methods -----
+
+export interface PingResult {
+  pong: boolean;
+  coreVersion: string;
+  protocol: number;
+  pid: number;
+  at: string;
+}
+
+export interface AppInfo {
+  name: string;
+  coreVersion: string;
+  protocol: number;
+  phase: string;
+  goVersion: string;
+  os: string;
+  arch: string;
+  pid: number;
+  dataDir: string;
+  cacheDir: string;
+  logFile: string;
+  recordingDir: string;
+  audioBackend: string;
+  keychainBackend: string;
+  extensionId: string;
+}
+
+export interface HotkeyStatus {
+  action: string;
+  accelerator: string;
+  registered: boolean;
+  error?: string;
+}
+
+export interface KeychainResult {
+  ok: boolean;
+  backend: string;
+  service: string;
+  latencyMs: number;
+  randomOk: boolean;
+  unicodeOk: boolean;
+  unicodeChars: number;
+  longOk: boolean;
+  longChars: number;
+  error?: string;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  state: string;
+}
+
+export interface AudioStart {
+  sessionId: string;
+  path: string;
+  device: string;
+  sampleRate: number;
+  channels: number;
+  maxDurationMs: number;
+}
+
+export interface AudioSummary {
+  sessionId: string;
+  path: string;
+  device: string;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+  durationMs: number;
+  dataBytes: number;
+  rmsAverage: number;
+  rmsPeak: number;
+  discontinuities: number;
+  autoStopped: boolean;
+  wavValid: boolean;
+  wavError?: string;
+  startedAt: string;
+  endedAt: string;
+}
+
+export interface AudioLevel {
+  sessionId: string;
+  rms: number;
+  durationMs: number;
+}
+
+export interface AudioRecordErrorPayload {
+  summary?: AudioSummary;
+  message?: string;
+}
+
+export interface ProviderSmokeResult {
+  provider: string;
+  label: string;
+  tier: string;
+  envVars: string;
+  keyPresent: boolean;
+  authTested: boolean;
+  reachable: boolean;
+  ok: boolean;
+  httpStatus?: number;
+  latencyMs: number;
+  modelsCount?: number;
+  message: string;
+}
+
+export interface ProviderSmokeResponse {
+  results: ProviderSmokeResult[];
+  checkedAt: string;
+  recordingDir: string;
+  logFile: string;
+}
+
+// ----- Events -----
+
+export interface CoreReadyPayload {
+  coreVersion: string;
+  protocol: number;
+  hotkeys: HotkeyStatus[];
+  recordingDir: string;
+  logFile: string;
+}
+
+export interface HotkeyTriggeredPayload {
+  action: string;
+  at: string;
+}
+
+export type CoreEventName =
+  | 'core.ready'
+  | 'audio.level'
+  | 'audio.record.done'
+  | 'audio.record.error'
+  | 'hotkey.triggered'
+  | string;
+
+export type CoreEventMap = {
+  'core.ready': CoreReadyPayload;
+  'audio.level': AudioLevel;
+  'audio.record.done': AudioSummary;
+  'audio.record.error': AudioRecordErrorPayload;
+  'hotkey.triggered': HotkeyTriggeredPayload;
+};
+
+// ----- Method registry (single source of truth for method names) -----
+
+export const CORE_METHODS = {
+  ping: 'app.ping',
+  info: 'app.info',
+  hotkeysStatus: 'hotkeys.status',
+  keychainTest: 'keychain.test',
+  audioDevices: 'audio.devices',
+  audioRecordStart: 'audio.record.start',
+  audioRecordStop: 'audio.record.stop',
+  providersSmoke: 'providers.smoke',
+} as const;
+
+export type CoreMethod = (typeof CORE_METHODS)[keyof typeof CORE_METHODS];
+
+// ----- Event registry (single source of truth for event names) -----
+
+export const CORE_EVENTS = {
+  coreReady: 'core.ready',
+  audioLevel: 'audio.level',
+  audioRecordDone: 'audio.record.done',
+  audioRecordError: 'audio.record.error',
+  hotkeyTriggered: 'hotkey.triggered',
+} as const;
+
+export type CoreEvent = (typeof CORE_EVENTS)[keyof typeof CORE_EVENTS];
