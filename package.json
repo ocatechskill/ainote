@@ -1,0 +1,47 @@
+{
+  "name": "ainote",
+  "private": true,
+  "version": "0.1.0-phase1a",
+  "type": "module",
+  "description": "AINote desktop app - Windows voice notes with NeutralinoJS + React + Go core",
+  "scripts": {
+    "dev:ui": "vite",
+    "build:ui": "tsc --noEmit && vite build",
+    "build:core": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-core.ps1",
+    "build": "npm run build:ui && npm run build:core",
+    "neu": "neu",
+    "spike:core": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/run-core-spikes.ps1",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-win.ps1"
+  },
+  "dependencies": {
+    "@neutralinojs/lib": "^6.11.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zustand": "^5.0.0"
+  },
+  "devDependencies": {
+    "@neutralinojs/neu": "^11.8.0",
+    "@playwright/test": "^1.53.0",
+    "@tailwindcss/postcss": "^4.0.0",
+    "@testing-library/jest-dom": "^6.6.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@tiptap/extension-link": "^2.11.0",
+    "@tiptap/extension-placeholder": "^2.11.0",
+    "@tiptap/extension-task-item": "^2.11.0",
+    "@tiptap/extension-task-list": "^2.11.0",
+    "@tiptap/react": "^2.11.0",
+    "@tiptap/starter-kit": "^2.11.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "autoprefixer": "^10.4.0",
+    "jsdom": "^26.0.0",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^3.0.0"
+  }
+}

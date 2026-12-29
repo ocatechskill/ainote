@@ -1,0 +1,778 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { app, computer, os, window as neuWindow } from '@neutralinojs/lib';
+
+import { onCoreEventNotification, request, type CoreEvent } from './core';
+import { AudioCard } from './components/AudioCard';
+import { CoreCard } from './components/CoreCard';
+import { EventLog } from './components/EventLog';
+import { HotkeysCard } from './components/HotkeysCard';
+import { KeychainCard } from './components/KeychainCard';
+import { ProvidersCard } from './components/ProvidersCard';
+import { WindowCard } from './components/WindowCard';
+import { ExpandIcon, HideIcon, PinIcon, RecordIcon, StopIcon } from './components/Icons';
+import {
+  actionLabel,
+  asCoreError,
+  errorText,
+  formatBytes,
+  formatTimer,
+  rmsToPercent,
+  sleep,
+} from './lib/format';
+import { MODE_LABELS, MODE_SIZES, type WindowMode } from './modes';
+import { setWindowClientSize } from './lib/windowSize';
+import type {
+  AppInfo,
+  AudioLevel,
+  AudioRecordErrorPayload,
+  AudioStart,
+  AudioSummary,
+  CoreReadyPayload,
+  DeviceInfo,
+  DisplayInfo,
+  HotkeyStatus,
+  HotkeyTriggeredPayload,
+  KeychainResult,
+  LogEntry,
+  LogKind,
+  PingResult,
+  ProviderSmokeResponse,
+  RecordingView,
+} from './types';
+
+const TRAY_ICON = '/resources/icons/trayIcon.png';
+const MAX_LOG_ROWS = 120;
+
+type CoreState = 'connecting' | 'online' | 'offline';
+type TriggerSource = 'ui' | 'hotkey' | 'tray';
+
+export default function App() {
+  const [mode, setMode] = useState<WindowMode>('note');
+  const modeRef = useRef<WindowMode>('note');
+  const [solid, setSolid] = useState(false);
+  const [pinned, setPinned] = useState(false);
+  const pinnedRef = useRef(false);
+  const [trayState, setTrayState] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+
+  const [coreState, setCoreState] = useState<CoreState>('connecting');
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [pingMs, setPingMs] = useState<number | null>(null);
+  const [pinging, setPinging] = useState(false);
+  const [hotkeys, setHotkeys] = useState<HotkeyStatus[]>([]);
+  const [hotkeyCount, setHotkeyCount] = useState(0);
+  const [lastHotkey, setLastHotkey] = useState<{ action: string; at: string } | null>(null);
+  const [hotkeyToRecordMs, setHotkeyToRecordMs] = useState<number | null>(null);
+
+  const [devices, setDevices] = useState<DeviceInfo[]>([]);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [recording, setRecording] = useState<RecordingView | null>(null);
+  const recordingRef = useRef<RecordingView | null>(null);
+  const startPromiseRef = useRef<Promise<void> | null>(null);
+  const [recordingBusy, setRecordingBusy] = useState(false);
+  const [levelRms, setLevelRms] = useState(0);
+  const [levelDurationMs, setLevelDurationMs] = useState<number | null>(null);
+  const [lastSummary, setLastSummary] = useState<AudioSummary | null>(null);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  const [keychainRunning, setKeychainRunning] = useState(false);
+  const [keychainResult, setKeychainResult] = useState<KeychainResult | null>(null);
+  const [keychainError, setKeychainError] = useState<string | null>(null);
+
+  const [providersRunning, setProvidersRunning] = useState(false);
+  const [providersResponse, setProvidersResponse] = useState<ProviderSmokeResponse | null>(null);
+  const [providersError, setProvidersError] = useState<string | null>(null);
+
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const logSeqRef = useRef(0);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const hotkeyAnchorRef = useRef<number | null>(null);
+  const coreEventRef = useRef<(evt: CoreEvent) => void>(() => {});
+
+  // ---------------------------------------------------------------------------
+  // Logging and window controls
+  // ---------------------------------------------------------------------------
+
+  const pushLog = useCallback((kind: LogKind, text: string) => {
+    const entry: LogEntry = {
+      id: ++logSeqRef.current,
+      time: new Date().toLocaleTimeString('en-GB', { hour12: false }),
+      kind,
+      text,
+    };
+    setLogs((prev) => [...prev.slice(-(MAX_LOG_ROWS - 1)), entry]);
+  }, []);
+
+  const showWindow = useCallback(async () => {
+    try {
+      await neuWindow.show();
+      await neuWindow.focus();
+    } catch (err) {
+      pushLog('warn', `Could not show window: ${errorText(err)}`);
+    }
+  }, [pushLog]);
+
+  const hideWindow = useCallback(async () => {
+    try {
+      await neuWindow.hide();
+      pushLog('info', 'Window hidden to tray. Global hotkeys and the Go core keep running.');
+    } catch (err) {
+      pushLog('error', `Could not hide window: ${errorText(err)}`);
+    }
+  }, [pushLog]);
+
+  const applyTray = useCallback(
+    async (pinValue: boolean, announce: boolean) => {
+      try {
+        await os.setTray({
+          icon: TRAY_ICON,
+          menuItems: [
+            { id: 'show', text: 'Show AINote' },
+            { id: 'toggle-dictation', text: 'Start/Stop dictation' },
+            { id: 'new-note', text: 'New note' },
+            { id: 'pin', text: 'Pin on top', isChecked: pinValue },
+            { id: 'quit', text: 'Quit' },
+          ],
+        });
+        setTrayState('ok');
+        if (announce) {
+          pushLog('ok', 'Tray icon installed: Show / Start-Stop dictation / New note / Pin on top / Quit.');
+        }
+      } catch (err) {
+        setTrayState('error');
+        pushLog('error', `Tray setup failed: ${errorText(err)}`);
+      }
+    },
+    [pushLog],
+  );
+
+  const togglePin = useCallback(async () => {
+    const next = !pinnedRef.current;
+    pinnedRef.current = next;
+    setPinned(next);
+    try {
+      await neuWindow.setAlwaysOnTop(next);
+      pushLog('info', `Always-on-top ${next ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+      pushLog('error', `Could not change always-on-top: ${errorText(err)}`);
+    }
+    await applyTray(next, false);
+  }, [applyTray, pushLog]);
+
+  const quitApp = useCallback(async () => {
+    pushLog('info', 'Quit requested from the tray. Exiting AINote and stopping the Go core.');
+    try {
+      await app.exit(0);
+    } catch {
+      // The process is already exiting.
+    }
+  }, [pushLog]);
+
+  const applyMode = useCallback(
+    async (next: WindowMode) => {
+      if (next === modeRef.current) return;
+      const prev = modeRef.current;
+      const size = MODE_SIZES[next];
+      modeRef.current = next;
+      setMode(next);
+      try {
+        await setWindowClientSize(size.width, size.height);
+        if (prev === 'pill') {
+          // Re-center when expanding from the pill so the whole panel lands on screen.
+          await neuWindow.center();
+          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}), re-centered.`);
+          return;
+        }
+        const [pos, displayList] = await Promise.all([
+          neuWindow.getPosition(),
+          computer.getDisplays().catch(() => [] as DisplayInfo[]),
+        ]);
+        const x = pos.x ?? 0;
+        const y = pos.y ?? 0;
+        const maxW = displayList.reduce((acc, d) => Math.max(acc, d.resolution.width), size.width);
+        const maxH = displayList.reduce((acc, d) => Math.max(acc, d.resolution.height), size.height);
+        const nx = Math.max(0, Math.min(x, maxW - size.width));
+        const ny = Math.max(0, Math.min(y, maxH - size.height));
+        if (nx !== x || ny !== y) {
+          await neuWindow.move(nx, ny);
+          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}), clamped to ${nx},${ny}.`);
+        } else {
+          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}) at ${x},${y}.`);
+        }
+      } catch (err) {
+        pushLog('error', `Window resize failed: ${errorText(err)}`);
+      }
+    },
+    [pushLog],
+  );
+
+  const refreshDisplays = useCallback(async () => {
+    try {
+      const list = await computer.getDisplays();
+      setDisplays(list);
+      const summary = list.map((d) => `${d.resolution.width}×${d.resolution.height} @ ${d.dpi} dpi`).join('; ');
+      pushLog('info', `computer.getDisplays(): ${list.length} display(s) — ${summary || 'none reported'}.`);
+    } catch (err) {
+      pushLog('warn', `Display query failed: ${errorText(err)}`);
+    }
+  }, [pushLog]);
+
+  // ---------------------------------------------------------------------------
+  // Core requests
+  // ---------------------------------------------------------------------------
+
+  const refreshDevices = useCallback(async () => {
+    setDevicesLoading(true);
+    try {
+      const res = await request<{ devices: DeviceInfo[] }>('audio.devices', undefined, 10_000);
+      const list = res.devices ?? [];
+      setDevices(list);
+      setDevicesError(null);
+      pushLog('info', `audio.devices: ${list.length} active capture endpoint(s).`);
+    } catch (err) {
+      setDevices([]);
+      setDevicesError(errorText(err));
+      pushLog('warn', `audio.devices failed: ${errorText(err)}`);
+    } finally {
+      setDevicesLoading(false);
+    }
+  }, [pushLog]);
+
+  const pingCore = useCallback(async () => {
+    setPinging(true);
+    const t0 = performance.now();
+    try {
+      const res = await request<PingResult>('app.ping', undefined, 10_000);
+      const rtt = Math.round(performance.now() - t0);
+      setPingMs(rtt);
+      setCoreState('online');
+      pushLog('ok', `app.ping → pong from pid ${res.pid} in ${rtt} ms.`);
+    } catch (err) {
+      pushLog('error', `app.ping failed: ${errorText(err)}`);
+    } finally {
+      setPinging(false);
+    }
+  }, [pushLog]);
+
+  const startRecording = useCallback(
+    async (maxDurationMs: number, source: TriggerSource = 'ui'): Promise<void> => {
+      if (recordingRef.current || startPromiseRef.current) return;
+      setRecordingBusy(true);
+      setAudioError(null);
+      setLevelRms(0);
+      setLevelDurationMs(null);
+      pushLog(
+        'info',
+        `audio.record.start requested (${maxDurationMs > 0 ? `${maxDurationMs / 1000}s auto-stop` : 'manual stop'}, ${source}).`,
+      );
+
+      const task = (async () => {
+        try {
+          const start = await request<AudioStart>('audio.record.start', { maxDurationMs }, 15_000);
+          const view: RecordingView = {
+            sessionId: start.sessionId,
+            path: start.path,
+            device: start.device,
+            startedAtMs: Date.now(),
+            maxDurationMs: start.maxDurationMs,
+          };
+          recordingRef.current = view;
+          setRecording(view);
+          setNow(Date.now());
+          if (source === 'hotkey' && hotkeyAnchorRef.current != null) {
+            setHotkeyToRecordMs(Math.max(0, Math.round(performance.now() - hotkeyAnchorRef.current)));
+            hotkeyAnchorRef.current = null;
+          }
+          pushLog('ok', `Recording started on "${start.device}" → ${start.path}`);
+        } catch (err) {
+          const msg = errorText(err);
+          setAudioError(msg);
+          pushLog('error', `audio.record.start failed: ${msg}`);
+        }
+      })();
+
+      startPromiseRef.current = task;
+      try {
+        await task;
+      } finally {
+        startPromiseRef.current = null;
+        setRecordingBusy(false);
+      }
+    },
+    [pushLog],
+  );
+
+  const stopRecording = useCallback(
+    async (source: TriggerSource = 'ui'): Promise<void> => {
+      if (!recordingRef.current) return;
+      setRecordingBusy(true);
+      pushLog('info', `audio.record.stop requested (${source}).`);
+      try {
+        const summary = await request<AudioSummary>('audio.record.stop', undefined, 15_000);
+        setLastSummary(summary);
+        if (summary.wavValid) {
+          pushLog(
+            'ok',
+            `Recording saved & verified: ${(summary.durationMs / 1000).toFixed(2)}s, ${formatBytes(summary.dataBytes)} → ${summary.path}`,
+          );
+        } else {
+          pushLog('error', `Recording finished but WAV validation failed: ${summary.wavError ?? 'unknown error'}`);
+        }
+      } catch (err) {
+        const ce = asCoreError(err);
+        const details = ce.details as { summary?: AudioSummary; reason?: string } | undefined;
+        if (ce.code === 'E_NOT_FOUND') {
+          pushLog('info', 'Stop ignored: the recording had already finished (auto-stop).');
+        } else if (details?.summary) {
+          setLastSummary(details.summary);
+          setAudioError(details.reason ? `${ce.message} ${details.reason}` : ce.message);
+          pushLog(
+            'error',
+            `Recording stopped with an error: ${details.reason ?? ce.message} (partial audio preserved at ${details.summary.path})`,
+          );
+        } else {
+          setAudioError(ce.message);
+          pushLog('error', `audio.record.stop failed: ${ce.message}`);
+        }
+      } finally {
+        recordingRef.current = null;
+        setRecording(null);
+        setLevelRms(0);
+        setLevelDurationMs(null);
+        setRecordingBusy(false);
+      }
+    },
+    [pushLog],
+  );
+
+  const toggleDictation = useCallback(
+    async (source: TriggerSource) => {
+      if (startPromiseRef.current) {
+        await startPromiseRef.current;
+      }
+      if (recordingRef.current) {
+        await stopRecording(source);
+      } else {
+        await startRecording(0, source);
+      }
+    },
+    [startRecording, stopRecording],
+  );
+
+  const handleHotkeyTriggered = useCallback(
+    (payload: HotkeyTriggeredPayload) => {
+      const receivedAt = performance.now();
+      setLastHotkey({ action: payload.action, at: payload.at });
+      setHotkeyCount((count) => count + 1);
+      pushLog('event', `hotkey.triggered · ${actionLabel(payload.action)} · ${payload.at}`);
+      if (payload.action === 'toggleDictation') {
+        hotkeyAnchorRef.current = receivedAt;
+        void toggleDictation('hotkey');
+      } else if (payload.action === 'newNote') {
+        void showWindow();
+        pushLog('info', 'New note requested by hotkey: window shown (document creation arrives in Phase 1A).');
+      }
+    },
+    [pushLog, showWindow, toggleDictation],
+  );
+
+  const runKeychainTest = useCallback(async () => {
+    setKeychainRunning(true);
+    setKeychainError(null);
+    setKeychainResult(null);
+    pushLog('info', 'keychain.test requested…');
+    try {
+      const res = await request<KeychainResult>('keychain.test', undefined, 20_000);
+      setKeychainResult(res);
+      pushLog(
+        'ok',
+        `keychain.test passed in ${res.latencyMs} ms (${res.backend}): random, ${res.unicodeChars}-char Unicode and ${res.longChars}-char secrets round-tripped.`,
+      );
+    } catch (err) {
+      const ce = asCoreError(err);
+      const details = ce.details as Partial<KeychainResult> | undefined;
+      if (details && typeof details === 'object' && typeof details.backend === 'string') {
+        setKeychainResult(details as KeychainResult);
+      }
+      setKeychainError(errorText(err));
+      pushLog('error', `keychain.test failed: ${errorText(err)}`);
+    } finally {
+      setKeychainRunning(false);
+    }
+  }, [pushLog]);
+
+  const runProviderSmoke = useCallback(async () => {
+    setProvidersRunning(true);
+    setProvidersError(null);
+    pushLog('info', 'providers.smoke requested (8 endpoints, 12 s timeout each)…');
+    try {
+      const res = await request<ProviderSmokeResponse>('providers.smoke', undefined, 30_000);
+      setProvidersResponse(res);
+      const okCount = res.results.filter((r) => r.ok).length;
+      const keyed = res.results.filter((r) => r.keyPresent).length;
+      pushLog(
+        keyed > 0 && okCount < res.results.length ? 'warn' : 'info',
+        `providers.smoke complete: ${okCount}/${res.results.length} OK, ${keyed} key(s) configured, ${res.results.length - okCount} not OK.`,
+      );
+    } catch (err) {
+      setProvidersError(errorText(err));
+      pushLog('error', `providers.smoke failed: ${errorText(err)}`);
+    } finally {
+      setProvidersRunning(false);
+    }
+  }, [pushLog]);
+
+  // ---------------------------------------------------------------------------
+  // Effects
+  // ---------------------------------------------------------------------------
+
+  // Latest core-event handler without re-subscribing on every render.
+  coreEventRef.current = (evt: CoreEvent) => {
+    switch (evt.event) {
+      case 'core.ready': {
+        const p = evt.payload as CoreReadyPayload;
+        if (Array.isArray(p?.hotkeys)) setHotkeys(p.hotkeys);
+        pushLog('event', `core.ready · Go core ${p?.coreVersion ?? '?'} connected (protocol v${p?.protocol ?? '?'}).`);
+        break;
+      }
+      case 'audio.level': {
+        const lvl = evt.payload as AudioLevel;
+        const active = recordingRef.current;
+        if ((active && active.sessionId === lvl.sessionId) || (!active && startPromiseRef.current)) {
+          setLevelRms(lvl.rms);
+          setLevelDurationMs(lvl.durationMs);
+        }
+        break;
+      }
+      case 'audio.record.done': {
+        const s = evt.payload as AudioSummary;
+        setLastSummary(s);
+        setLevelRms(0);
+        setLevelDurationMs(null);
+        if (recordingRef.current && recordingRef.current.sessionId === s.sessionId) {
+          recordingRef.current = null;
+          setRecording(null);
+        }
+        pushLog(
+          s.wavValid ? 'ok' : 'error',
+          `audio.record.done · ${(s.durationMs / 1000).toFixed(2)}s${s.autoStopped ? ' (auto-stop)' : ''} · WAV ${s.wavValid ? 'valid' : 'invalid'} → ${s.path}`,
+        );
+        break;
+      }
+      case 'audio.record.error': {
+        const p = evt.payload as AudioRecordErrorPayload;
+        if (p.summary) {
+          setLastSummary(p.summary);
+          if (recordingRef.current && recordingRef.current.sessionId === p.summary.sessionId) {
+            recordingRef.current = null;
+            setRecording(null);
+          }
+        }
+        setLevelRms(0);
+        setLevelDurationMs(null);
+        setAudioError(p.message ?? 'Recording error');
+        pushLog('error', `audio.record.error · ${p.message ?? 'unknown error'}`);
+        break;
+      }
+      case 'hotkey.triggered':
+        handleHotkeyTriggered(evt.payload as HotkeyTriggeredPayload);
+        break;
+      default:
+        pushLog('event', `${evt.event} · ${JSON.stringify(evt.payload)}`);
+    }
+  };
+
+  useEffect(() => {
+    const off = onCoreEventNotification((evt) => coreEventRef.current(evt));
+    return off;
+  }, []);
+
+  // Bootstrap: tray icon, displays, and Go core handshake.
+  useEffect(() => {
+    let cancelled = false;
+
+    void (async () => {
+      await applyTray(false, true);
+
+      try {
+        const list = await computer.getDisplays();
+        if (!cancelled) setDisplays(list);
+      } catch (err) {
+        pushLog('warn', `computer.getDisplays failed: ${errorText(err)}`);
+      }
+
+      let connected = false;
+      for (let attempt = 0; attempt < 3 && !cancelled; attempt += 1) {
+        try {
+          const t0 = performance.now();
+          const ping = await request<PingResult>('app.ping', undefined, 20_000);
+          const rtt = Math.round(performance.now() - t0);
+          const [appInfo, hk] = await Promise.all([
+            request<AppInfo>('app.info'),
+            request<{ hotkeys: HotkeyStatus[] }>('hotkeys.status'),
+          ]);
+          if (cancelled) return;
+          connected = true;
+          setInfo(appInfo);
+          setHotkeys(hk.hotkeys ?? []);
+          setPingMs(rtt);
+          setCoreState('online');
+          pushLog('ok', `Connected to Go core ${ping.coreVersion} (pid ${ping.pid}) · ping ${rtt} ms.`);
+          break;
+        } catch (err) {
+          pushLog('warn', `Core handshake attempt ${attempt + 1} failed: ${errorText(err)}`);
+          await sleep(600 * (attempt + 1));
+        }
+      }
+      if (!cancelled && !connected) {
+        setCoreState('offline');
+        pushLog('error', 'Go core is offline. The UI stays usable, but capture and provider checks are disabled.');
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [applyTray, pushLog]);
+
+  // Load capture devices once the core is reachable.
+  useEffect(() => {
+    if (coreState === 'online') {
+      void refreshDevices();
+    }
+  }, [coreState, refreshDevices]);
+
+  // Live timer while a recording is in progress.
+  useEffect(() => {
+    if (!recording) return undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 100);
+    return () => window.clearInterval(id);
+  }, [recording]);
+
+  // Custom draggable header with interactive controls excluded.
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header) return undefined;
+    let active = true;
+    const excluded = Array.from(header.querySelectorAll<HTMLElement>('[data-no-drag]'));
+    neuWindow
+      .setDraggableRegion(header, excluded.length ? { exclude: excluded } : undefined)
+      .then(() => {
+        if (!active) {
+          void neuWindow.unsetDraggableRegion(header).catch(() => {});
+        }
+      })
+      .catch((err: unknown) => {
+        if (active) pushLog('warn', `Drag region unavailable: ${errorText(err)}`);
+      });
+    return () => {
+      active = false;
+      void neuWindow.unsetDraggableRegion(header).catch(() => {});
+    };
+  }, [mode, pushLog]);
+
+  // Tray clicks and the close interception (hide to tray).
+  useEffect(() => {
+    const onTrayClick = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      switch (id) {
+        case 'show':
+          pushLog('info', 'Tray: Show AINote.');
+          void showWindow();
+          break;
+        case 'toggle-dictation':
+          pushLog('event', 'Tray: Start/Stop dictation.');
+          void toggleDictation('tray');
+          break;
+        case 'new-note':
+          pushLog('info', 'Tray: New note (document creation arrives in Phase 1A).');
+          void showWindow();
+          break;
+        case 'pin':
+          void togglePin();
+          break;
+        case 'quit':
+          void quitApp();
+          break;
+        default:
+          break;
+      }
+    };
+
+    const onWindowClose = () => {
+      void neuWindow.hide().catch(() => {});
+      pushLog('info', 'Close intercepted (windowClose): window hidden to tray. Quit from the tray menu to exit.');
+    };
+
+    window.addEventListener('trayMenuItemClicked', onTrayClick);
+    window.addEventListener('windowClose', onWindowClose);
+    return () => {
+      window.removeEventListener('trayMenuItemClicked', onTrayClick);
+      window.removeEventListener('windowClose', onWindowClose);
+    };
+  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin]);
+
+  // ---------------------------------------------------------------------------
+  // Render
+  // ---------------------------------------------------------------------------
+
+  const coreOnline = coreState === 'online';
+  const isPill = mode === 'pill';
+  const recActive = recording != null;
+  const elapsedMs = recording ? Math.max(0, now - recording.startedAtMs) : 0;
+  const levelPct = rmsToPercent(levelRms);
+
+  return (
+    <div className={`app app-${mode} ${solid ? 'app-solid' : 'app-glass'}`}>
+      <header ref={headerRef} className="titlebar">
+        <div className="titlebar-brand">
+          <span className="brand-mark" aria-hidden="true">
+            A
+          </span>
+          {!isPill ? (
+            <div className="brand-text">
+              <span className="brand-name">AINote</span>
+              <span className="brand-tag">Phase 0 · Feasibility spikes</span>
+            </div>
+          ) : null}
+        </div>
+
+        {isPill ? (
+          <div className="titlebar-controls is-pill">
+            <button
+              type="button"
+              data-no-drag
+              className={`pill-rec ${recActive ? 'is-on' : ''}`}
+              onClick={() => void toggleDictation('ui')}
+              disabled={!coreOnline || recordingBusy}
+              aria-label={recActive ? 'Stop recording' : 'Start recording'}
+              title={recActive ? 'Stop & save WAV' : 'Start recording (manual stop)'}
+            >
+              {recActive ? <StopIcon size={14} /> : <RecordIcon size={16} />}
+            </button>
+            <div
+              className="pill-meter"
+              role="meter"
+              aria-label="Microphone input level"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={recActive ? levelPct : 0}
+            >
+              <div
+                className="pill-meter-fill"
+                style={{ width: `${recActive ? Math.max(3, levelPct) : 0}%` }}
+              />
+            </div>
+            <span className={`pill-status ${recActive ? 'is-rec' : ''}`}>
+              {recActive ? formatTimer(elapsedMs) : coreOnline ? 'Ready' : coreState === 'offline' ? 'Offline' : '…'}
+            </span>
+            <button
+              type="button"
+              data-no-drag
+              className="icon-btn"
+              onClick={() => void applyMode('note')}
+              title="Expand to Floating note"
+              aria-label="Expand to Floating note"
+            >
+              <ExpandIcon />
+            </button>
+          </div>
+        ) : (
+          <div className="titlebar-controls">
+            <button
+              type="button"
+              data-no-drag
+              className={`icon-btn icon-text ${pinned ? 'is-active' : ''}`}
+              onClick={() => void togglePin()}
+              aria-pressed={pinned}
+              title={pinned ? 'Unpin from top' : 'Pin on top (always-on-top)'}
+            >
+              <PinIcon filled={pinned} />
+              <span>{pinned ? 'Pinned' : 'Pin'}</span>
+            </button>
+            <button
+              type="button"
+              data-no-drag
+              className="icon-btn"
+              onClick={() => void hideWindow()}
+              title="Hide to tray"
+              aria-label="Hide window to tray"
+            >
+              <HideIcon />
+            </button>
+          </div>
+        )}
+      </header>
+
+      {!isPill ? (
+        <main className="content">
+          <div className="grid">
+            <div className="col">
+              <CoreCard
+                coreState={coreState}
+                info={info}
+                pingMs={pingMs}
+                pinging={pinging}
+                onPing={() => void pingCore()}
+              />
+              <AudioCard
+                coreOnline={coreOnline}
+                devices={devices}
+                devicesError={devicesError}
+                devicesLoading={devicesLoading}
+                recording={recording}
+                busy={recordingBusy}
+                elapsedMs={elapsedMs}
+                levelRms={levelRms}
+                levelDurationMs={levelDurationMs}
+                summary={lastSummary}
+                audioError={audioError}
+                onStart={(ms) => void startRecording(ms, 'ui')}
+                onStop={() => void stopRecording('ui')}
+                onRefreshDevices={() => void refreshDevices()}
+              />
+              <HotkeysCard
+                hotkeys={hotkeys}
+                hotkeyCount={hotkeyCount}
+                lastHotkey={lastHotkey}
+                hotkeyToRecordMs={hotkeyToRecordMs}
+              />
+            </div>
+            <div className="col">
+              <WindowCard
+                mode={mode}
+                solid={solid}
+                trayState={trayState}
+                displays={displays}
+                onMode={(next) => void applyMode(next)}
+                onToggleSolid={() => setSolid((value) => !value)}
+                onRefreshDisplays={() => void refreshDisplays()}
+                onHide={() => void hideWindow()}
+              />
+              <ProvidersCard
+                coreOnline={coreOnline}
+                running={providersRunning}
+                response={providersResponse}
+                error={providersError}
+                onRun={() => void runProviderSmoke()}
+              />
+              <KeychainCard
+                coreOnline={coreOnline}
+                running={keychainRunning}
+                result={keychainResult}
+                error={keychainError}
+                onRun={() => void runKeychainTest()}
+              />
+              <EventLog entries={logs} onClear={() => setLogs([])} />
+            </div>
+          </div>
+          <footer className="footer">
+            Local-first · NeutralinoJS 6.11 · React 19 · Go core {info?.coreVersion ?? '0.1.0-phase0'}
+          </footer>
+        </main>
+      ) : null}
+    </div>
+  );
+}

@@ -1,0 +1,292 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ainote/ainote/core/internal/audio"
+	"github.com/ainote/ainote/core/internal/extension"
+	"github.com/ainote/ainote/core/internal/hotkeys"
+	"github.com/ainote/ainote/core/internal/ipc"
+	"github.com/ainote/ainote/core/internal/logging"
+	"github.com/ainote/ainote/core/internal/paths"
+	"github.com/ainote/ainote/core/internal/providers"
+	"github.com/ainote/ainote/core/internal/secrets"
+)
+
+const (
+	coreVersion = "0.1.0-phase0"
+	protocolVer = ipc.Version
+	coreName    = "ainote-core"
+	extensionID = "com.ainote.core"
+)
+
+func main() {
+	if err := run(); err != nil {
+		logging.Error("core exiting with error: %v", err)
+		_, _ = fmt.Fprintln(os.Stderr, coreName+":", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	if logPath, err := paths.CoreLogFile(); err != nil {
+		fmt.Fprintln(os.Stderr, coreName+": resolve log path:", err)
+	} else if err := logging.Init(logPath); err != nil {
+		fmt.Fprintln(os.Stderr, coreName+": init log:", err)
+	}
+	defer logging.Close()
+
+	logging.Info("core starting version=%s go=%s os=%s/%s pid=%d", coreVersion, runtime.Version(), runtime.GOOS, runtime.GOARCH, os.Getpid())
+
+	hs, err := extension.ReadHandshake(os.Stdin)
+	if err != nil {
+		return err
+	}
+	// Never log NLToken or NLConnectToken.
+	logging.Info("extension handshake received extensionId=%s", hs.NLExtensionID)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	router := ipc.NewRouter()
+	var client *extension.Client
+
+	client, err = extension.Dial(ctx, hs, func(event string, data json.RawMessage) {
+		if event != extension.EventRequest {
+			// Neutralino mirrors app-level events (clientConnect, windowRestore,
+			// ...) to every extension socket; only core.request is ours.
+			return
+		}
+		go handleRequest(ctx, client, router, data)
+	})
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	logging.Info("extension websocket connected; extensionId=%s", hs.NLExtensionID)
+
+	recDir, err := paths.SpikeRecordingsDir()
+	if err != nil {
+		return err
+	}
+	if err := paths.EnsureDir(recDir); err != nil {
+		return err
+	}
+
+	recorder := audio.NewRecorder(recDir, audio.Callbacks{
+		OnLevel: func(level audio.Level) {
+			_ = client.Emit("audio.level", level)
+		},
+		OnDone: func(summary audio.Summary) {
+			_ = client.Emit("audio.record.done", summary)
+		},
+		OnError: func(summary audio.Summary, message string) {
+			_ = client.Emit("audio.record.error", map[string]any{
+				"summary": summary,
+				"message": logging.Redact(message),
+			})
+		},
+	})
+
+	hotkeyManager := hotkeys.NewManager(func(action string) {
+		logging.Info("hotkey triggered action=%s", action)
+		_ = client.Emit("hotkey.triggered", map[string]any{
+			"action": action,
+			"at":     time.Now().UTC().Format(time.RFC3339Nano),
+		})
+	})
+	hotkeyManager.RegisterDefaults()
+	defer hotkeyManager.Close()
+	for _, st := range hotkeyManager.Status() {
+		if st.Registered {
+			logging.Info("hotkey registered action=%s accelerator=%s", st.Action, st.Accelerator)
+		} else {
+			logging.Warn("hotkey registration failed action=%s accelerator=%s error=%s", st.Action, st.Accelerator, st.Error)
+		}
+	}
+
+	registerHandlers(router, recorder, hotkeyManager, recDir)
+
+	_ = client.Emit("core.ready", map[string]any{
+		"coreVersion":  coreVersion,
+		"protocol":     protocolVer,
+		"hotkeys":      hotkeyManager.Status(),
+		"recordingDir": recDir,
+		"logFile":      logging.Path(),
+	})
+
+	logging.Info("core ready; waiting for requests")
+	readErr := client.ReadLoop(ctx)
+	logging.Info("extension connection closed: %v", readErr)
+	// ReadLoop ending means the app is closing or the socket was lost. The process exits.
+	return nil
+}
+
+func handleRequest(ctx context.Context, client *extension.Client, router *ipc.Router, data json.RawMessage) {
+	var req ipc.Request
+	if err := json.Unmarshal(data, &req); err != nil {
+		_ = client.Respond(ipc.Response{OK: false, Error: ipc.Err(ipc.CodeBadRequest, "malformed request envelope")})
+		return
+	}
+	resp := router.Dispatch(ctx, req)
+	if err := client.Respond(resp); err != nil {
+		logging.Warn("send response failed id=%s method=%s error=%v", req.ID, req.Method, err)
+	}
+}
+
+func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, recordingDir string) {
+	router.Handle("app.ping", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		return map[string]any{
+			"pong":        true,
+			"coreVersion": coreVersion,
+			"protocol":    protocolVer,
+			"pid":         os.Getpid(),
+			"at":          time.Now().UTC().Format(time.RFC3339Nano),
+		}, nil
+	})
+
+	router.Handle("app.info", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		dataDir, _ := paths.DataDir()
+		cacheDir, _ := paths.CacheDir()
+		return map[string]any{
+			"name":            coreName,
+			"coreVersion":     coreVersion,
+			"protocol":        protocolVer,
+			"phase":           "phase0",
+			"goVersion":       runtime.Version(),
+			"os":              runtime.GOOS,
+			"arch":            runtime.GOARCH,
+			"pid":             os.Getpid(),
+			"dataDir":         dataDir,
+			"cacheDir":        cacheDir,
+			"logFile":         logging.Path(),
+			"recordingDir":    recordingDir,
+			"audioBackend":    "github.com/gen2brain/wasapi v0.1.1 (pure Go)",
+			"keychainBackend": "github.com/zalando/go-keyring (Windows Credential Manager)",
+			"extensionId":     extensionID,
+		}, nil
+	})
+
+	router.Handle("hotkeys.status", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		return map[string]any{"hotkeys": hotkeysMgr.Status()}, nil
+	})
+
+	router.Handle("keychain.test", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		res, err := secrets.SelfTest()
+		if err != nil {
+			logging.Warn("keychain self-test failed: %v", err)
+			return nil, ipc.ErrDetails(ipc.CodeKeychain, "Keychain round-trip test failed. See details.", res)
+		}
+		logging.Info("keychain self-test OK backend=%s latencyMs=%d", res.Backend, res.LatencyMs)
+		return res, nil
+	})
+
+	router.Handle("audio.devices", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		devices, err := audio.ListDevices()
+		if err != nil {
+			msg := logging.Redact(err.Error())
+			logging.Warn("list capture devices failed: %s", msg)
+			return nil, ipc.Err(ipc.CodeMicUnavailable, "Could not list microphones: "+msg)
+		}
+		return map[string]any{"devices": devices}, nil
+	})
+
+	router.Handle("audio.record.start", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		// Omitted maxDurationMs defaults to a 30 s safety cap; an explicit 0 means
+		// "record until audio.record.stop is called".
+		var p struct {
+			MaxDurationMs *int64 `json:"maxDurationMs"`
+			DeviceID      string `json:"deviceId"`
+		}
+		if len(params) > 0 && string(params) != "null" {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, ipc.Err(ipc.CodeBadRequest, "invalid audio.record.start parameters")
+			}
+		}
+		var maxDurationMs int64 = 30_000
+		if p.MaxDurationMs != nil {
+			maxDurationMs = *p.MaxDurationMs
+		}
+		if maxDurationMs < 0 || maxDurationMs > 3_600_000 || (maxDurationMs > 0 && maxDurationMs < 250) {
+			return nil, ipc.Err(ipc.CodeBadRequest, "maxDurationMs must be 0 (no auto-stop) or between 250 and 3600000")
+		}
+
+		start, err := recorder.StartOn(strings.TrimSpace(p.DeviceID), time.Duration(maxDurationMs)*time.Millisecond)
+		if err != nil {
+			msg := logging.Redact(err.Error())
+			logging.Warn("recording start failed: %s", msg)
+			if errors.Is(err, audio.ErrAlreadyRecording) {
+				return nil, ipc.Err(ipc.CodeConflict, "A recording is already in progress.")
+			}
+			lower := strings.ToLower(msg)
+			if strings.Contains(lower, "access is denied") || strings.Contains(lower, "permission") || strings.Contains(lower, "0x80070005") {
+				return nil, ipc.Err(ipc.CodeMicPermission, "Microphone access was denied. Check Windows privacy settings and allow microphone access for desktop apps.")
+			}
+			return nil, ipc.Err(ipc.CodeMicUnavailable, "Could not start microphone capture: "+msg)
+		}
+		logging.Info("recording started sessionId=%s device=%q path=%s", start.SessionID, start.Device, start.Path)
+		return map[string]any{
+			"sessionId":     start.SessionID,
+			"path":          start.Path,
+			"device":        start.Device,
+			"sampleRate":    start.SampleRate,
+			"channels":      start.Channels,
+			"maxDurationMs": maxDurationMs,
+		}, nil
+	})
+
+	router.Handle("audio.record.stop", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		summary, err := recorder.Stop()
+		if err != nil {
+			if errors.Is(err, audio.ErrNotRecording) {
+				return nil, ipc.Err(ipc.CodeNotFound, "No recording is in progress.")
+			}
+			msg := logging.Redact(err.Error())
+			logging.Warn("recording stopped with error sessionId=%s error=%s", summary.SessionID, msg)
+			return nil, ipc.ErrDetails(ipc.CodeMicUnavailable, "Recording stopped with an error; partial audio was preserved.", map[string]any{
+				"summary": summary,
+				"reason":  msg,
+			})
+		}
+		dataBytes, verifyErr := audio.ValidateWAV(summary.Path)
+		if verifyErr != nil {
+			logging.Warn("recording stopped but WAV validation failed sessionId=%s error=%v", summary.SessionID, verifyErr)
+			return nil, ipc.ErrDetails(ipc.CodeInternal, "Recording finished but the WAV file failed validation.", map[string]any{
+				"summary": summary,
+				"reason":  verifyErr.Error(),
+			})
+		}
+		logging.Info("recording stopped sessionId=%s durationMs=%d bytes=%d rmsAvg=%.4f rmsPeak=%.4f autoStopped=%v wavValid=%v",
+			summary.SessionID, summary.DurationMs, dataBytes, summary.RMSAverage, summary.RMSPeak, summary.AutoStopped, verifyErr == nil)
+		return summary, nil
+	})
+
+	router.Handle("providers.smoke", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		smokeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		results := providers.RunSmoke(smokeCtx)
+		okCount := 0
+		for _, r := range results {
+			if r.OK {
+				okCount++
+			}
+		}
+		logging.Info("provider smoke complete total=%d ok=%d", len(results), okCount)
+		return map[string]any{
+			"results":      results,
+			"checkedAt":    time.Now().UTC().Format(time.RFC3339Nano),
+			"recordingDir": recordingDir,
+			"logFile":      filepath.Clean(logging.Path()),
+		}, nil
+	})
+}

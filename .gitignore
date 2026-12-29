@@ -1,0 +1,38 @@
+# Dependencies and build output
+node_modules/
+resources/
+extensions/
+bin/
+
+# Neutralino CLI binaries and dev-only auth handoff (contains NL_TOKEN; never commit)
+neutralino.config.json.bak
+.tmp/
+
+# Go build/test output
+core/*.exe
+core/bin/
+*.test
+
+# Phase 0 local artifacts and logs
+artifacts/
+*.log
+
+# Local environment files (API keys for live provider spikes must never be committed)
+.env
+.env.*
+!.env.example
+
+# Test and coverage output
+coverage/
+.vitest/
+playwright-report/
+playwright/.cache/
+test-results/
+
+# IDE and OS
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db

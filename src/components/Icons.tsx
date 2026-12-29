@@ -1,0 +1,93 @@
+interface IconProps {
+  size?: number;
+  className?: string;
+}
+
+function svgProps(size: number, className?: string) {
+  return {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+    className,
+    'aria-hidden': true,
+    focusable: false,
+  };
+}
+
+export function PinIcon({ size = 15, className, filled = false }: IconProps & { filled?: boolean }) {
+  return (
+    <svg {...svgProps(size, className)} fill={filled ? 'currentColor' : 'none'}>
+      <path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5Z" />
+      <path d="M12 14v6" />
+    </svg>
+  );
+}
+
+export function HideIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 12h14" />
+    </svg>
+  );
+}
+
+export function ExpandIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M14 4h6v6" />
+      <path d="M20 4l-7 7" />
+      <path d="M10 20H4v-6" />
+      <path d="M4 20l7-7" />
+    </svg>
+  );
+}
+
+export function RecordIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)} fill="currentColor" stroke="none">
+      <circle cx="12" cy="12" r="6" />
+    </svg>
+  );
+}
+
+export function StopIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)} fill="currentColor" stroke="none">
+      <rect x="7" y="7" width="10" height="10" rx="2.2" />
+    </svg>
+  );
+}
+
+export function RefreshIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M20 11a8 8 0 0 0-14.6-3.6" />
+      <path d="M4 4v4h4" />
+      <path d="M4 13a8 8 0 0 0 14.6 3.6" />
+      <path d="M20 20v-4h-4" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 12.5l4.2 4.2L19 7" />
+    </svg>
+  );
+}
+
+export function AlertIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M12 4l9 16H3L12 4Z" />
+      <path d="M12 10v4" />
+      <path d="M12 17.2v.2" />
+    </svg>
+  );
+}

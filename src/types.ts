@@ -1,0 +1,151 @@
+export interface HotkeyStatus {
+  action: string;
+  accelerator: string;
+  registered: boolean;
+  error?: string;
+}
+
+export interface PingResult {
+  pong: boolean;
+  coreVersion: string;
+  protocol: number;
+  pid: number;
+  at: string;
+}
+
+export interface AppInfo {
+  name: string;
+  coreVersion: string;
+  protocol: number;
+  phase: string;
+  goVersion: string;
+  os: string;
+  arch: string;
+  pid: number;
+  dataDir: string;
+  cacheDir: string;
+  logFile: string;
+  recordingDir: string;
+  audioBackend: string;
+  keychainBackend: string;
+  extensionId: string;
+}
+
+export interface DeviceInfo {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  state: string;
+}
+
+export interface AudioStart {
+  sessionId: string;
+  path: string;
+  device: string;
+  sampleRate: number;
+  channels: number;
+  maxDurationMs: number;
+}
+
+export interface AudioSummary {
+  sessionId: string;
+  path: string;
+  device: string;
+  sampleRate: number;
+  channels: number;
+  bitsPerSample: number;
+  durationMs: number;
+  dataBytes: number;
+  rmsAverage: number;
+  rmsPeak: number;
+  discontinuities: number;
+  autoStopped: boolean;
+  wavValid: boolean;
+  wavError?: string;
+  startedAt: string;
+  endedAt: string;
+}
+
+export interface AudioLevel {
+  sessionId: string;
+  rms: number;
+  durationMs: number;
+}
+
+export interface AudioRecordErrorPayload {
+  summary?: AudioSummary;
+  message?: string;
+}
+
+export interface KeychainResult {
+  ok: boolean;
+  backend: string;
+  service: string;
+  latencyMs: number;
+  randomOk: boolean;
+  unicodeOk: boolean;
+  unicodeChars: number;
+  longOk: boolean;
+  longChars: number;
+  error?: string;
+}
+
+export interface ProviderSmokeResult {
+  provider: string;
+  label: string;
+  tier: string;
+  envVars: string;
+  keyPresent: boolean;
+  authTested: boolean;
+  reachable: boolean;
+  ok: boolean;
+  httpStatus?: number;
+  latencyMs: number;
+  modelsCount?: number;
+  message: string;
+}
+
+export interface ProviderSmokeResponse {
+  results: ProviderSmokeResult[];
+  checkedAt: string;
+  recordingDir: string;
+  logFile: string;
+}
+
+export interface DisplayInfo {
+  id: number;
+  resolution: { width: number; height: number };
+  dpi: number;
+  bpp: number;
+  refreshRate: number;
+}
+
+export interface HotkeyTriggeredPayload {
+  action: string;
+  at: string;
+}
+
+export interface CoreReadyPayload {
+  coreVersion: string;
+  protocol: number;
+  hotkeys: HotkeyStatus[];
+  recordingDir: string;
+  logFile: string;
+}
+
+export interface RecordingView {
+  sessionId: string;
+  path: string;
+  device: string;
+  startedAtMs: number;
+  maxDurationMs: number;
+}
+
+export type LogKind = 'info' | 'ok' | 'warn' | 'error' | 'event';
+
+export interface LogEntry {
+  id: number;
+  time: string;
+  kind: LogKind;
+  text: string;
+}

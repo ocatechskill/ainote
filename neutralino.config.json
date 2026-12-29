@@ -1,0 +1,84 @@
+{
+  "$schema": "https://raw.githubusercontent.com/neutralinojs/neutralinojs/main/schemas/neutralino.config.schema.json",
+  "applicationId": "com.ainote.app",
+  "version": "0.1.0-phase1a",
+  "defaultMode": "window",
+  "port": 0,
+  "url": "/",
+  "documentRoot": "/resources/",
+  "enableServer": true,
+  "singlePageServe": true,
+  "enableNativeAPI": true,
+  "tokenSecurity": "one-time",
+  "enableExtensions": true,
+  "exportAuthInfo": false,
+  "nativeAllowList": [
+    "app.exit",
+    "app.broadcast",
+    "window.show",
+    "window.hide",
+    "window.focus",
+    "window.center",
+    "window.isVisible",
+    "window.setAlwaysOnTop",
+    "window.setSize",
+    "window.getSize",
+    "window.getPosition",
+    "window.move",
+    "window.beginDrag",
+    "os.setTray",
+    "os.showSaveDialog",
+    "os.open",
+    "extensions.dispatch",
+    "extensions.getStats",
+    "computer.getDisplays"
+  ],
+  "logging": {
+    "enabled": true,
+    "writeToLogFile": true
+  },
+  "security": {
+    "csp": {
+      "defaultSrc": ["'self'"],
+      "scriptSrc": ["'self'"],
+      "styleSrc": ["'self'", "'unsafe-inline'"],
+      "imgSrc": ["'self'", "data:"],
+      "connectSrc": ["'self'"]
+    }
+  },
+  "modes": {
+    "window": {
+      "title": "AINote",
+      "width": 460,
+      "height": 720,
+      "minWidth": 320,
+      "minHeight": 64,
+      "icon": "/resources/icons/appIcon.png",
+      "center": true,
+      "resizable": true,
+      "borderless": true,
+      "transparent": true,
+      "alwaysOnTop": false,
+      "fullScreen": false,
+      "maximize": false,
+      "hidden": false,
+      "useSavedState": false,
+      "exitProcessOnClose": false,
+      "injectGlobals": true,
+      "enableInspector": false
+    }
+  },
+  "cli": {
+    "binaryName": "neutralino",
+    "resourcesPath": "/resources/",
+    "extensionsPath": "/extensions/",
+    "binaryVersion": "6.11.0"
+  },
+  "extensions": [
+    {
+      "id": "com.ainote.core",
+      "command": "\"${NL_PATH}/extensions/ainote-core/ainote-core.exe\"",
+      "commandWindows": "\"${NL_PATH}\\extensions\\ainote-core\\ainote-core.exe\""
+    }
+  ]
+}
