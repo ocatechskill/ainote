@@ -605,20 +605,20 @@ Re-run onboarding from Settings. No local model download step exists.
 
 ### 1A.1 Foundation & Tooling
 
-- [ ] **1A-01 — Initialize repo**
+- [x] **1A-01 — Initialize repo** (done: git init, .gitignore, README, package.json scripts, deps installed, pushed to GitHub)
   - `git init`; `.gitignore` for `node_modules`, `resources/`, `extensions/ainote-core/*.exe`, `dist/`, `core/bin`, logs, `.env`; README with setup commands.
   - `package.json` scripts: `dev:ui`, `build:ui`, `build:core`, `build`, `test`, `test:e2e`, `package:win`; use `npm.cmd` in docs due PowerShell policy.
   - Install deps: React, TypeScript, Vite, Zustand, TipTap packages, Neutralino CLI + `@neutralinojs/lib`, Tailwind/CSS tooling, Vitest, Testing Library, Playwright; Go module with pinned libs from Phase 0.
   - Scripts: `scripts/build-core.ps1`/`.sh` (build Go → `extensions/ainote-core/`), `scripts/build-ui` via Vite (`base: './'`, output `resources/`), and build metadata copy.
-- [ ] **1A-02 — Neutralino configuration & security baseline**
+- [x] **1A-02 — Neutralino configuration & security baseline** (done: singlePageServe, CSP security, os.showSaveDialog/os.open allowlist, version bumped to phase1a)
   - `neutralino.config.json`: app id `com.ainote.app`, version, port 0, `enableServer: true`, `singlePageServe: true`, `enableNativeAPI: true`, `enableExtensions: true`, `tokenSecurity: "one-time"`, window mode settings (`title`, 420×600, min 340×64, borderless true, transparent true, alwaysOnTop true, center true, resizable true, icon, enableInspector false for builds).
   - Extensions config for `com.ainote.core`; native allow list per Section 4.4; `serverHeaders`/CSP meta; finalize after verifying Neutralino client needs.
   - Verify production build has no inspector/eval; dev inspector only via explicit dev flag.
-- [ ] **1A-03 — CoreBridge + generated contract**
+- [x] **1A-03 — CoreBridge + generated contract** (done: src/lib/core-bridge with contract.ts, bridge.ts, mock bridge, contract.test.ts 10 passing, vitest config)
   - Implement `src/lib/core-bridge`: `request<T>(method, params, {timeoutMs})`, event subscription, reconnect/handshake when extension connects (`extensions.getStats`, `extensionReady` handling), request timeout cleanup, error normalization, chunked asset helper.
   - Generate/check TypeScript types from Go request/response/event structs; add a contract test that fails when method/event names drift.
   - Add mock bridge for UI development/tests so React can run without Go.
-- [ ] **1A-04 — Go core skeleton**
+- [x] **1A-04 — Go core skeleton** (done: store SQLite + migrations, settings service, app.ping/app.info/settings.get/set/list handlers, phase1a)
   - `cmd/ainote-core/main.go`: read handshake, dial WS, extension client, dispatch loop, writer queue, graceful shutdown on WS close/OS signals.
   - Packages: `paths` (AppData/LocalAppData dirs via `os.UserConfigDir`/`os.UserCacheDir`), `logging` (slog file rotation + redaction), `ipc` envelope/router, `store` SQLite open/migrate, `secrets` keyring wrapper, `settings`.
   - Add `app.ping`, `app.info`; verify from packaged dev build; ensure console hidden flag tested.
