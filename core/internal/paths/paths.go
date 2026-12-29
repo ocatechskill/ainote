@@ -58,3 +58,12 @@ func EnsureDir(dir string) error {
 	}
 	return nil
 }
+
+// DBPath returns the path to the SQLite application database.
+func DBPath() (string, error) {
+	base, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "ainote.db"), nil
+}

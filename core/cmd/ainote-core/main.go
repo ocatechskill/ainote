@@ -21,10 +21,12 @@ import (
 	"github.com/ainote/ainote/core/internal/paths"
 	"github.com/ainote/ainote/core/internal/providers"
 	"github.com/ainote/ainote/core/internal/secrets"
+	"github.com/ainote/ainote/core/internal/settings"
+	"github.com/ainote/ainote/core/internal/store"
 )
 
 const (
-	coreVersion = "0.1.0-phase0"
+	coreVersion = "0.1.0-phase1a"
 	protocolVer = ipc.Version
 	coreName    = "ainote-core"
 	extensionID = "com.ainote.core"
@@ -83,6 +85,20 @@ func run() error {
 		return err
 	}
 
+	// Open the application database and apply migrations.
+	dbPath, err := paths.DBPath()
+	if err != nil {
+		return err
+	}
+	db, err := store.Open(dbPath)
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	defer db.Close()
+	settingsSvc := settings.New(db)
+
+	logging.Info("store opened path=%s", dbPath)
+
 	recorder := audio.NewRecorder(recDir, audio.Callbacks{
 		OnLevel: func(level audio.Level) {
 			_ = client.Emit("audio.level", level)
@@ -115,7 +131,7 @@ func run() error {
 		}
 	}
 
-	registerHandlers(router, recorder, hotkeyManager, recDir)
+	registerHandlers(router, recorder, hotkeyManager, settingsSvc, recDir)
 
 	_ = client.Emit("core.ready", map[string]any{
 		"coreVersion":  coreVersion,
@@ -144,7 +160,7 @@ func handleRequest(ctx context.Context, client *extension.Client, router *ipc.Ro
 	}
 }
 
-func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, recordingDir string) {
+func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, recordingDir string) {
 	router.Handle("app.ping", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		return map[string]any{
 			"pong":        true,
@@ -162,7 +178,7 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 			"name":            coreName,
 			"coreVersion":     coreVersion,
 			"protocol":        protocolVer,
-			"phase":           "phase0",
+			"phase":           "phase1a",
 			"goVersion":       runtime.Version(),
 			"os":              runtime.GOOS,
 			"arch":            runtime.GOARCH,
@@ -288,5 +304,58 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 			"recordingDir": recordingDir,
 			"logFile":      filepath.Clean(logging.Path()),
 		}, nil
+	})
+
+	router.Handle("settings.get", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Key string `json:"key"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid settings.get parameters")
+		}
+		if strings.TrimSpace(p.Key) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "key is required")
+		}
+		value, err := settingsSvc.Get(p.Key)
+		if err != nil {
+			if errors.Is(err, settings.ErrNotFound) {
+				return nil, ipc.Err(ipc.CodeNotFound, "setting not found: "+p.Key)
+			}
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"key": p.Key, "value": value}, nil
+	})
+
+	router.Handle("settings.set", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid settings.set parameters")
+		}
+		if strings.TrimSpace(p.Key) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "key is required")
+		}
+		if err := settingsSvc.Set(p.Key, p.Value); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"key": p.Key, "value": p.Value}, nil
+	})
+
+	router.Handle("settings.list", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Prefix string `json:"prefix"`
+		}
+		if len(params) > 0 && string(params) != "null" {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, ipc.Err(ipc.CodeBadRequest, "invalid settings.list parameters")
+			}
+		}
+		keys, err := settingsSvc.Keys(p.Prefix)
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"keys": keys, "prefix": p.Prefix}, nil
 	})
 }
