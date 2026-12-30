@@ -16,13 +16,14 @@ import (
 	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/audio"
 	"github.com/ainote/ainote/core/internal/dictation"
-	"github.com/ainote/ainote/core/internal/filetranscribe"
 	"github.com/ainote/ainote/core/internal/extension"
+	"github.com/ainote/ainote/core/internal/filetranscribe"
 	"github.com/ainote/ainote/core/internal/hotkeys"
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
 	"github.com/ainote/ainote/core/internal/models"
 	"github.com/ainote/ainote/core/internal/paths"
+	"github.com/ainote/ainote/core/internal/providercatalog"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
 	"github.com/ainote/ainote/core/internal/recording"
@@ -761,6 +762,35 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 		if err != nil {
 			return nil, ipc.Err(ipc.CodeInternal, err.Error())
 		}
-		return map[string]any{"capability": p.Capability, "providers": configs}, nil
+		// Enrich each provider with a mode label for STT capability:
+		// "streaming" for providers with stt_streaming capability,
+		// "chunked" otherwise.
+		views := make([]map[string]any, 0, len(configs))
+		for _, c := range configs {
+			v := map[string]any{
+				"id":         c.ID,
+				"providerId": c.ProviderID,
+				"baseUrl":    c.BaseURL,
+				"chatModel":  c.ChatModel,
+				"sttModel":   c.STTModel,
+				"ttsModel":   c.TTSModel,
+				"ttsVoice":   c.TTSVoice,
+				"isEnabled":  c.IsEnabled,
+				"hasKey":     c.HasKey,
+				"keyHint":    c.KeyHint,
+				"createdAt":  c.CreatedAt,
+				"updatedAt":  c.UpdatedAt,
+			}
+			if p.Capability == providercatalog.CapSTT || p.Capability == providercatalog.CapSTTStreaming {
+				preset := providercatalog.ByID(c.ProviderID)
+				mode := "chunked"
+				if preset != nil && preset.HasCapability(providercatalog.CapSTTStreaming) {
+					mode = "streaming"
+				}
+				v["mode"] = mode
+			}
+			views = append(views, v)
+		}
+		return map[string]any{"capability": p.Capability, "providers": views}, nil
 	})
 }
