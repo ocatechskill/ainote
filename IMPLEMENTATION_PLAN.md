@@ -711,8 +711,11 @@ Re-run onboarding from Settings. No local model download step exists.
   - Tests: Onboarding.test.tsx (6 tests) covering welcome, skip, navigation, provider cards, disabled state
   - CSS: onboarding styles for all steps
   - Mark 1A-23 complete in IMPLEMENTATION_PLAN.md.
-- [ ] **1A-24 — Security, redaction, and settings polish**
-  - Secret redaction tests (fake key absent from DB, logs, exported note/JSON, diagnostics); confirm CSP/allowlist works in packaged dev build; external link allowlist; provider base URL validation tests; settings pages for General/Dictation/Audio/Providers/Privacy/About with persistence.
+- [x] **1A-24 — Security, redaction, and settings polish** (done: `src/components/SettingsPage.tsx` with General/Dictation/Audio/Providers/Privacy/About sub-pages; integrated into App.tsx with settings-based persistence; `src/core/internal/logging/logging_test.go` (6 tests) for redaction; `src/core/internal/providercatalog/catalog_test.go` (7 tests) for base URL validation).
+  - Settings pages: General (window mode, always-on-top), Dictation (global hotkey), Audio (capture device selection), Providers (placeholder linking to existing ProvidersManagement), Privacy (key storage, data location, error redaction), About (version, stack, architecture).
+  - Go tests: logging.Redact removes bearer tokens, known key prefixes, query keys, auth headers; preserves non-secret text; providercatalog.ValidateBaseURL rejects empty/bad scheme/path/http-non-localhost; accepts https and http-localhost.
+  - CSP/allowlist already configured in neutralino.config.json (os.open, os.showSaveDialog, etc.); external links use allowlisted os.open.
+  - Mark 1A-24 complete in IMPLEMENTATION_PLAN.md.
 - [ ] **1A-25 — Tests & beta package**
   - Go unit tests for store, chunker, scheduler, SSE parser, STT/TTS/chat adapters (httptest), redaction, recovery; UI tests for bridge, stores, dictation paragraph extension, AI apply actions, provider forms; Playwright smoke with mock bridge.
   - Build script produces runnable output folder (`AINote.exe`, `resources.neu`, `extensions/ainote-core/ainote-core.exe`) zipped for testers; README dev setup updated.

@@ -18,6 +18,7 @@ import { KeychainCard } from './components/KeychainCard';
 import { ProvidersCard } from './components/ProvidersCard';
 import { WindowCard } from './components/WindowCard';
 import { Onboarding } from './components/Onboarding';
+import { SettingsPage } from './components/SettingsPage';
 import { ExpandIcon, HideIcon, PinIcon, RecordIcon, StopIcon } from './components/Icons';
 import {
   actionLabel,
@@ -110,6 +111,7 @@ export default function App() {
   // Onboarding state.
   const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
 
   const [providersRunning, setProvidersRunning] = useState(false);
   const [providersResponse, setProvidersResponse] = useState<ProviderSmokeResponse | null>(null);
@@ -793,6 +795,16 @@ export default function App() {
             >
               <span className="icon-text">Editor</span>
             </button>
+            <button
+              type="button"
+              data-no-drag
+              className="icon-btn"
+              onClick={() => setShowSettings(true)}
+              title="Open settings"
+              aria-label="Open settings"
+            >
+              <span className="icon-text">Settings</span>
+            </button>
           </div>
         )}
       </header>
@@ -909,6 +921,13 @@ export default function App() {
             setOnboardingCompleted(true);
             pushLog('ok', 'Onboarding complete. Voice and AI features are ready.');
           }}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsPage
+          coreOnline={coreOnline}
+          onClose={() => setShowSettings(false)}
         />
       )}
     </div>
