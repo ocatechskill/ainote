@@ -28,6 +28,7 @@ import (
 const (
 	TransportOpenAIMultipart = "openai-multipart"
 	TransportOpenRouterJSON  = "openrouter-json"
+	TransportDeepgramRaw     = "deepgram-raw"
 
 	maxSTTResponseBytes = 8 << 20
 	maxSTTErrorBytes    = 512 << 10
@@ -180,6 +181,8 @@ func NewAdapter(providerID string, cfg providerconfig.ProviderConfig, pc *provid
 	switch providerID {
 	case "groq", "openai", "openrouter", "custom":
 		// Supported by batch adapters in 1A.
+	case "deepgram":
+		// Deepgram uses a custom raw audio transport.
 	default:
 		return nil, ipc.Err(ipc.CodeUnsupported, fmt.Sprintf("speech-to-text is not supported for provider %q in this release", providerID))
 	}
@@ -216,6 +219,16 @@ func NewAdapter(providerID string, cfg providerconfig.ProviderConfig, pc *provid
 			return nil, ipc.Err(ipc.CodeProviderUnavailable, "API key could not be loaded from the OS keychain")
 		}
 		apiKey = key
+	}
+
+	if providerID == "deepgram" {
+		return &DeepgramAdapter{
+			providerID: providerID,
+			baseURL:    baseURL,
+			apiKey:     apiKey,
+			client:     &http.Client{},
+			limits:     LimitsFor(providerID),
+		}, nil
 	}
 
 	return &OpenAICompatibleAdapter{

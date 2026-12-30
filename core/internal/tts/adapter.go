@@ -148,6 +148,8 @@ func NewAdapter(providerID string, cfg providerconfig.ProviderConfig, pc *provid
 	preset := providercatalog.ByID(providerID)
 	switch providerID {
 	case "groq", "openrouter", "openai", "custom":
+	case "deepgram":
+		return NewDeepgramAdapter(providerID, cfg, pc)
 	default:
 		return nil, ipc.Err(ipc.CodeUnsupported, fmt.Sprintf("text-to-speech is not supported for provider %q in this release", providerID))
 	}

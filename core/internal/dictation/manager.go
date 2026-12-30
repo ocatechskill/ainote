@@ -13,6 +13,7 @@ import (
 
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
+	"github.com/ainote/ainote/core/internal/providercatalog"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/recording"
 	"github.com/ainote/ainote/core/internal/store"
@@ -41,6 +42,20 @@ const (
 
 // ModeChunked is the 1A dictation mode: VAD chunks transcribed by batch STT.
 const ModeChunked = "chunked"
+// ModeStreaming is the dictation mode: live streaming STT via WebSocket.
+const ModeStreaming = "streaming"
+
+// ErrStreamClosed is returned when WritePCM is called after Close.
+var ErrStreamClosed = errors.New("stream session closed")
+
+// ErrSessionFinalized is returned when WritePCM is called after Finalize.
+var ErrSessionFinalized = errors.New("stream session finalized")
+
+// Default streaming chunk size: ~100ms of 16kHz mono PCM16 = 3200 bytes.
+const streamChunkBytes = 3200
+
+// maxFinalWait is how long to wait for final results after Finalize.
+const maxFinalWait = 10 * time.Second
 
 const defaultFinalizeTimeout = 3 * time.Minute
 
@@ -50,18 +65,51 @@ type EmitFunc func(event string, payload any)
 // ManagerConfig wires the dictation manager. Recordings, Recording and
 // Transcripts are required; Notes is required to validate noteId on start.
 type ManagerConfig struct {
-	Recordings      *store.RecordingRepository
-	Transcripts     *store.TranscriptRepository
-	Notes           *store.NoteRepository
-	Recording       *recording.Service
-	STT             *stt.Service
-	ProviderCfg     *providerconfig.Service
-	Emit            EmitFunc
-	Chunker         ChunkerConfig      // zero uses DefaultChunkerConfig
-	Scheduler       SchedulerConfig    // Transcriber/callbacks are supplied per session
-	AdapterFactory  TranscriberFactory // test/embedding override for stt.Service.Adapter
+	Recordings   *store.RecordingRepository
+	Transcripts  *store.TranscriptRepository
+	Notes        *store.NoteRepository
+	Recording    *recording.Service
+	STT          *stt.Service
+	ProviderCfg  *providerconfig.Service
+	Emit         EmitFunc
+	Chunker      ChunkerConfig      // zero uses DefaultChunkerConfig
+	Scheduler    SchedulerConfig    // Transcriber/callbacks are supplied per session
+	AdapterFactory TranscriberFactory // test/embedding override for stt.Service.Adapter
+	Streamer     streamer           // streaming STT provider (nil = chunked mode only)
 	FinalizeTimeout time.Duration
 	Now             func() time.Time
+}
+
+// streamer is the interface for streaming STT providers.
+type streamer interface {
+	NewSession(cfg StreamConfig) (StreamSession, error)
+}
+
+// StreamConfig configures a streaming STT session.
+type StreamConfig struct {
+	ProviderID string
+	ModelID    string
+	Language   string
+	APIKey     string
+	BaseURL    string
+
+	// OnFinal is called when a final transcript segment is received.
+	OnFinal func(text string, startMs, endMs int64)
+	// OnPartial is called when interim transcript text is received.
+	OnPartial func(text string)
+	// OnError is called when a non-fatal error occurs.
+	OnError func(err error)
+}
+
+// StreamSession is a live speech-to-text session.
+type StreamSession interface {
+	// WritePCM sends PCM16 audio frames to the provider.
+	WritePCM(pcm []byte) error
+	// Finalize signals that no more audio will be sent and waits for any
+	// remaining final results (bounded timeout).
+	Finalize() error
+	// Close aborts the session and releases all resources.
+	Close() error
 }
 
 // Manager owns the live dictation session: capture -> chunker -> scheduler ->
@@ -82,6 +130,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	current *session
+	streamer streamer
 }
 
 // StartInput is the input for dictation.start.
@@ -131,6 +180,13 @@ type FinalEvent struct {
 	SegmentID  string `json:"segmentId"`
 }
 
+// PartialEvent is the payload of dictation.partial, emitted during streaming
+// dictation as interim text is received.
+type PartialEvent struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
+}
+
 // ErrorEvent is the payload of dictation.error. AudioPreserved reports that the
 // captured WAV is still on disk for retry/recovery.
 type ErrorEvent struct {
@@ -178,6 +234,7 @@ type session struct {
 	chunker *Chunker
 
 	scheduler *Scheduler
+	streamSess StreamSession
 
 	// started is closed once the starting/listening events have been emitted,
 	// so a capture that ends immediately can never emit finalizing first.
@@ -365,6 +422,11 @@ func (m *Manager) Start(in StartInput) (StartOutput, error) {
 	sessionID := uuid.NewString()
 	startedAt := m.now().UTC().Format(time.RFC3339Nano)
 
+	isStreaming := false
+	if pc := providercatalog.ByID(target.ProviderID); pc != nil && pc.HasCapability(providercatalog.CapSTTStreaming) {
+		isStreaming = true
+	}
+
 	sess := &session{
 		id:           sessionID,
 		noteID:       noteID,
@@ -379,23 +441,73 @@ func (m *Manager) Start(in StartInput) (StartOutput, error) {
 		started:      make(chan struct{}),
 		done:         make(chan struct{}),
 	}
-	chunker, err := NewChunker(m.chunkerCfg)
-	if err != nil {
-		return StartOutput{}, ipc.Err(ipc.CodeInternal, "create chunker: "+err.Error())
-	}
-	sess.chunker = chunker
 
-	schedCfg := m.schedulerCfg
-	schedCfg.Transcriber = target.Transcriber
-	schedCfg.Model = target.ModelID
-	schedCfg.Language = target.Language
-	schedCfg.OnCommit = func(c Commit) { m.commitChunk(sess, c) }
-	schedCfg.OnError = func(f Failure) { m.failChunk(sess, f) }
-	sched, err := NewScheduler(schedCfg)
-	if err != nil {
-		return StartOutput{}, ipc.Err(ipc.CodeInternal, "create scheduler: "+err.Error())
+	if isStreaming {
+		sess.mode = ModeStreaming
+		sessStream, err := m.streamer.NewSession(StreamConfig{
+			ProviderID: target.ProviderID,
+			ModelID:    target.ModelID,
+			Language:   target.Language,
+			APIKey:     "",
+			OnFinal: func(text string, startMs, endMs int64) {
+				sess.mu.Lock()
+				if sess.state != StateError && sess.state != StateIdle {
+					m.emit(EventFinal, FinalEvent{
+						SessionID:  sess.id,
+						NoteID:     sess.noteID,
+						AnchorID:   sess.anchorID,
+						ChunkIndex: sess.committed,
+						Text:       text,
+						StartMs:    startMs,
+						EndMs:      endMs,
+					})
+				}
+				sess.mu.Unlock()
+			},
+			OnPartial: func(text string) {
+				sess.mu.Lock()
+				if sess.state != StateError && sess.state != StateIdle {
+					m.emit(EventPartial, PartialEvent{
+						SessionID: sess.id,
+						Text:      text,
+					})
+				}
+				sess.mu.Unlock()
+			},
+			OnError: func(err error) {
+				sess.mu.Lock()
+				if sess.state != StateError && sess.state != StateIdle {
+					m.emit(EventError, ErrorEvent{
+						SessionID: sess.id,
+						Error:     err.Error(),
+					})
+				}
+				sess.mu.Unlock()
+			},
+		})
+		if err != nil {
+			return StartOutput{}, ipc.Err(ipc.CodeInternal, "create stream session: "+err.Error())
+		}
+		sess.streamSess = sessStream
+	} else {
+		chunker, err := NewChunker(m.chunkerCfg)
+		if err != nil {
+			return StartOutput{}, ipc.Err(ipc.CodeInternal, "create chunker: "+err.Error())
+		}
+		sess.chunker = chunker
+
+		schedCfg := m.schedulerCfg
+		schedCfg.Transcriber = target.Transcriber
+		schedCfg.Model = target.ModelID
+		schedCfg.Language = target.Language
+		schedCfg.OnCommit = func(c Commit) { m.commitChunk(sess, c) }
+		schedCfg.OnError = func(f Failure) { m.failChunk(sess, f) }
+		sched, err := NewScheduler(schedCfg)
+		if err != nil {
+			return StartOutput{}, ipc.Err(ipc.CodeInternal, "create scheduler: "+err.Error())
+		}
+		sess.scheduler = sched
 	}
-	sess.scheduler = sched
 
 	// Hold the manager lock through setup so the capture goroutine's OnPCM
 	// callback cannot enqueue chunks before the transcript row exists.
@@ -635,6 +747,17 @@ func (m *Manager) onPCM(sessionID string, pcm []byte) {
 	if closed {
 		return
 	}
+	if sess.streamSess != nil {
+		if err := sess.streamSess.WritePCM(pcm); err != nil {
+			sess.mu.Lock()
+			m.emit(EventError, ErrorEvent{
+				SessionID: sess.id,
+				Error:     err.Error(),
+			})
+			sess.mu.Unlock()
+		}
+		return
+	}
 	for _, ch := range sess.chunker.Write(pcm) {
 		m.enqueueChunk(sess, ch)
 	}
@@ -672,7 +795,11 @@ func (m *Manager) endSession(sess *session, info recording.EndInfo, stopErr *ipc
 		cancelled := sess.cancelled
 		sess.mu.Unlock()
 		if cancelled {
-			sess.scheduler.Cancel()
+			if sess.streamSess != nil {
+				sess.streamSess.Close()
+			}
+		} else if sess.streamSess != nil {
+			sess.streamSess.Finalize()
 		} else {
 			for _, ch := range sess.chunker.Flush() {
 				m.enqueueChunk(sess, ch)
@@ -699,6 +826,12 @@ func (m *Manager) runFinalize(sess *session) {
 	sess.mu.Unlock()
 	m.emitState(sess, StateFinalizing)
 
+	if sess.streamSess != nil {
+		// Streaming mode: no scheduler to wait on; finalization already
+		// happened in endSession via Finalize().
+		m.completeSession(sess, nil)
+		return
+	}
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), m.finalizeTimeout)
 	waitErr := sess.scheduler.Wait(waitCtx)
 	cancelWait()

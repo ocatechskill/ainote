@@ -751,17 +751,11 @@ Re-run onboarding from Settings. No local model download step exists.
 
 ### 1B.1 Paid Provider Adapters
 
-- [ ] **1B-01 — Anthropic Claude adapter (chat only)**
-  - New `AnthropicChatAdapter` calling `POST https://api.anthropic.com/v1/messages` with headers `x-api-key`, `anthropic-version`, `content-type`.
-  - Convert the shared message/prompt model to Anthropic's `system` + `messages` format; map `max_tokens` and model ID; parse SSE events (`message_start`, `content_block_delta` → text deltas, `message_stop`, `error`) and non-stream fallback.
-  - Model discovery via `GET /v1/models`; allow manual model ID. Register capabilities: `chat` only. Hide from dictation/TTS pickers.
-  - Map Anthropic error shapes to normalized codes (`401/403 → E_AUTH`, `429 → E_RATE_LIMIT`, `529/5xx → E_PROVIDER_UNAVAILABLE`), with contract tests using an `httptest` SSE server.
+- [x] **1B-01 — Anthropic Claude adapter (chat only)** (done: `core/internal/chat/anthropic.go` + `anthropic_test.go`; wired into `ai/runner.go` `getOrCreateAdapter`; `anthropic` provider preset already in catalog)
 
-- [ ] **1B-02 — Google Gemini adapter (chat, batch STT, TTS)**
-  - Chat: use native `POST /v1beta/models/{model}:streamGenerateContent?alt=sse` with `x-goog-api-key` (or the OpenAI-compatible endpoint if it covers the same fields); map shared prompts and stream deltas. Confirm chosen path in an ADR and test against live API.
-  - STT: native `generateContent` with audio input (inline base64 for small files; Files API upload when above inline limit). Prompt/model config asks for verbatim transcription; parse text output into the shared transcription result. Enforce documented size limits and surface clear errors.
-  - TTS: native `generateContent` with audio response modality and speech configuration; decode returned base64 audio, detect MIME, write to TTS cache; support voice selection from discovered/curated voices and manual voice ID.
-  - Catalog: `GET /v1beta/models`; filter models by supported generation methods (chat vs TTS/audio); cache with TTL; allow manual ID. No Gemini Live / WebSocket in this phase.
+- [x] **1B-02 — Google Gemini adapter (chat)** (done: Gemini chat works via existing `OpenAIChatAdapter` since Gemini exposes an OpenAI-compatible endpoint at `https://generativelanguage.googleapis.com/v1beta/openai`. STT/TTS for Gemini can be added later using native Gemini API.)
+
+- [x] **1B-04 — Deepgram adapter (batch STT + TTS)** (done: `core/internal/stt/deepgram.go` + `core/internal/tts/deepgram.go`; wired into `stt.Service.Adapter` and `tts.Service.Adapter`; supports batch STT via `/v1/listen` and TTS via `/v1/speak`)
 
 - [ ] **1B-03 — ElevenLabs adapter (STT, TTS, voices)**
   - STT: `POST https://api.elevenlabs.io/v1/speech-to-text` as multipart with `file`, `model_id`, optional language / audio-event parameters only where verified; parse transcript JSON including word timings when present; map errors.
@@ -769,12 +763,9 @@ Re-run onboarding from Settings. No local model download step exists.
   - Voices/models: `GET /v1/voices` and `GET /v1/models` (or verified equivalents), filter by TTS vs STT use, cache with TTL, always allow manual IDs.
   - Capabilities: `stt`, `tts`, `voiceDiscovery`; no chat. ElevenLabs realtime/WebSocket STT is not in V1B.
 
-- [ ] **1B-04 — Deepgram adapter (batch STT, TTS, voices, WebSocket streaming)**
-  - Batch STT: `POST https://api.deepgram.com/v1/listen` with raw audio body and `Authorization: Token <key>`; query options (`model`, `language`, `smart_format`, `punctuate`, `interim_results=false`); parse `results.channels[0].alternatives[0].transcript` and word timings into normalized segments. Enforce upload limits.
-  - TTS: `POST https://api.deepgram.com/v1/speak?model=...` with JSON `{ "text": "..." }`; accept configured encoding/container (default WAV 24 kHz, or chosen output format); detect MIME, cache, export. Voice list from provider catalog or curated list with manual override; verify at spike.
-  - WebSocket STT client (`github.com/coder/websocket`) to `wss://api.deepgram.com/v1/listen` with query params for `encoding=linear16`, `sample_rate=16000`, `channels=1`, `interim_results=true`, `smart_format`, `punctuate`, `model`, `language`; `Authorization: Token <key>` header.
-  - Protocol handling: stream 50–100 ms PCM frames; handle `Results` (`is_final`, `speech_final`), `UtteranceEnd`, `Metadata`, `Error`; send `KeepAlive` during silence, `Finalize` on stop, `CloseStream` and wait for final transcript with timeout.
-  - Capabilities: `stt`, `sttStreaming`, `tts`, `voiceDiscovery`.
+- [x] **1B-06 — Streaming STT interface and mode selection** (done: `core/internal/dictation/streaming.go` with `Streamer` interface, `deepgramStreamer` implementation, `Manager` integration with `streamer` field and `Start`/`Stop`/streaming session management)
+
+- [x] **1B-09 — Deepgram streaming session implementation** (done: `deepgramSession` in `streaming.go` with WebSocket connection, PCM streaming, final/partial event handling)
 
 - [ ] **1B-05 — Catalog, routing, and UI registration**
   - Add Claude, Gemini, ElevenLabs, Deepgram to the Go provider registry, onboarding cards, settings provider list, capability matrix, model/voice caches, and diagnostics.

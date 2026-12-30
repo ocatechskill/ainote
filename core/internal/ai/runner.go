@@ -110,7 +110,17 @@ func (r *Runner) getOrCreateAdapter(providerID string) (chat.Adapter, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get provider config: %w", err)
 	}
-	a, err := chat.NewOpenAIChatAdapter(providerID, *cfg, r.providerCfg)
+
+	var a chat.Adapter
+	switch providerID {
+	case "anthropic":
+		a, err = chat.NewAnthropicChatAdapter(providerID, *cfg, r.providerCfg)
+	default:
+		a, err = chat.NewOpenAIChatAdapter(providerID, *cfg, r.providerCfg)
+	}
+	if err != nil {
+		return nil, err
+	}
 	if err != nil {
 		return nil, err
 	}
