@@ -29,9 +29,12 @@ func (d *deepgramStreamer) NewSession(cfg StreamConfig) (StreamSession, error) {
 }
 
 // deepgramSession is a streaming STT session using Deepgram's WebSocket API.
+// It supports automatic reconnection with exponential backoff when the
+// WebSocket connection drops, and keeps the underlying WAV audio preserved
+// so the session can be retried via the chunked (batch) provider.
 type deepgramSession struct {
-	cfg   StreamConfig
-	conn  *websocket.Conn
+	cfg  StreamConfig
+	conn *websocket.Conn
 
 	mu        sync.Mutex
 	closed    bool
@@ -41,10 +44,22 @@ type deepgramSession struct {
 	onPartial func(text string)
 	onError   func(err error)
 
-	finalMu  sync.Mutex
+	finalMu   sync.Mutex
 	finalCond *sync.Cond
 	finalDone bool
+
+	// Reconnection state
+	reconnectMu   sync.Mutex
+	reconnecting  bool
+	reconnectIdx  int
+	maxReconnects int
 }
+
+// maxReconnectsDefault is the maximum number of reconnection attempts.
+const maxReconnectsDefault = 3
+
+// reconnectBaseDelay is the base delay between reconnection attempts.
+const reconnectBaseDelay = 500 * time.Millisecond
 
 // newDeepgramSession creates a new Deepgram streaming STT session.
 func newDeepgramSession(cfg StreamConfig, pc *providerconfig.Service) (*deepgramSession, error) {
@@ -92,12 +107,13 @@ func newDeepgramSession(cfg StreamConfig, pc *providerconfig.Service) (*deepgram
 	}
 
 	sess := &deepgramSession{
-		cfg:        cfg,
-		conn:       conn,
-		onFinal:    cfg.OnFinal,
-		onPartial:  cfg.OnPartial,
-		onError:    cfg.OnError,
-		finalCond:  sync.NewCond(&sync.Mutex{}),
+		cfg:           cfg,
+		conn:          conn,
+		onFinal:       cfg.OnFinal,
+		onPartial:     cfg.OnPartial,
+		onError:       cfg.OnError,
+		finalCond:     sync.NewCond(&sync.Mutex{}),
+		maxReconnects: maxReconnectsDefault,
 	}
 
 	// Start the read loop
@@ -106,8 +122,42 @@ func newDeepgramSession(cfg StreamConfig, pc *providerconfig.Service) (*deepgram
 	return sess, nil
 }
 
+// dial establishes a fresh WebSocket connection using the session's stored
+// config (used for initial connect and reconnection).
+func (s *deepgramSession) dial() (*websocket.Conn, error) {
+	urlStr := s.cfg.BaseURL
+	if urlStr == "" {
+		urlStr = "wss://api.deepgram.com/v1/listen"
+	}
+	if !strings.Contains(urlStr, "?") {
+		urlStr += "?"
+	} else if !strings.HasSuffix(urlStr, "&") {
+		urlStr += "&"
+	}
+	urlStr += "encoding=linear16&sample_rate=16000&channels=1"
+	urlStr += "&interim_results=true&smart_format=true&punctuate=true"
+	if s.cfg.ModelID != "" {
+		urlStr += "&model=" + s.cfg.ModelID
+	}
+	if s.cfg.Language != "" {
+		urlStr += "&language=" + s.cfg.Language
+	}
+
+	conn, _, err := websocket.Dial(context.Background(), urlStr, &websocket.DialOptions{
+		HTTPHeader: http.Header{
+			"Authorization": []string{"Token " + s.cfg.APIKey},
+		},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect to deepgram websocket: %w", err)
+	}
+	return conn, nil
+}
+
 // WritePCM sends PCM16 audio frames to the deepgram WebSocket.
 // The slice must not be retained after WritePCM returns.
+// On transient write failures, the session attempts to reconnect once
+// before reporting the error to the caller.
 func (s *deepgramSession) WritePCM(pcm []byte) error {
 	s.mu.Lock()
 	if s.closed {
@@ -118,6 +168,7 @@ func (s *deepgramSession) WritePCM(pcm []byte) error {
 		s.mu.Unlock()
 		return ErrSessionFinalized
 	}
+	conn := s.conn
 	s.mu.Unlock()
 
 	// Send in chunks of streamChunkBytes
@@ -138,14 +189,81 @@ func (s *deepgramSession) WritePCM(pcm []byte) error {
 		}
 		s.mu.Unlock()
 
-		if err := s.conn.Write(context.Background(), websocket.MessageBinary, chunk); err != nil {
+		err := conn.Write(context.Background(), websocket.MessageBinary, chunk)
+		if err != nil {
+			// Attempt reconnection on write failure.
 			s.mu.Lock()
-			s.closed = true
+			s.conn = nil
 			s.mu.Unlock()
-			s.onError(fmt.Errorf("websocket write: %w", err))
-			return err
+			if reconnectErr := s.reconnect(); reconnectErr != nil {
+				s.mu.Lock()
+				s.closed = true
+				s.mu.Unlock()
+				s.onError(fmt.Errorf("websocket write failed, reconnect failed: %w", reconnectErr))
+				return fmt.Errorf("websocket write: %w", err)
+			}
+			// Retry the chunk on the new connection.
+			s.mu.Lock()
+			conn = s.conn
+			s.mu.Unlock()
+			if err2 := conn.Write(context.Background(), websocket.MessageBinary, chunk); err2 != nil {
+				s.mu.Lock()
+				s.closed = true
+				s.mu.Unlock()
+				s.onError(fmt.Errorf("websocket write after reconnect: %w", err2))
+				return err2
+			}
 		}
 	}
+
+	return nil
+}
+
+// reconnect closes the dead connection and opens a new one, with exponential
+// backoff between attempts. Returns nil if a new connection is established.
+func (s *deepgramSession) reconnect() error {
+	s.reconnectMu.Lock()
+	if s.reconnecting || s.closed || s.finalized {
+		s.reconnectMu.Unlock()
+		return fmt.Errorf("cannot reconnect: session is closed or already reconnecting")
+	}
+	s.reconnecting = true
+	attempt := s.reconnectIdx
+	s.reconnectIdx++
+	s.reconnectMu.Unlock()
+
+	defer func() {
+		s.reconnectMu.Lock()
+		s.reconnecting = false
+		s.reconnectMu.Unlock()
+	}()
+
+	if attempt >= s.maxReconnects {
+		return fmt.Errorf("max reconnection attempts (%d) exceeded", s.maxReconnects)
+	}
+
+	backoff := time.Duration(attempt+1) * reconnectBaseDelay
+	if attempt > 0 {
+		// Exponential backoff: 500ms, 1s, 2s
+		backoff = time.Duration(1<<uint(attempt-1)) * reconnectBaseDelay
+	}
+	time.Sleep(backoff)
+
+	conn, err := s.dial()
+	if err != nil {
+		// Retry recursively up to maxReconnects.
+		s.reconnectMu.Lock()
+		s.reconnectIdx = attempt + 1
+		s.reconnectMu.Unlock()
+		return s.reconnect()
+	}
+
+	s.mu.Lock()
+	s.conn = conn
+	s.mu.Unlock()
+
+	// Restart the read loop on the new connection.
+	go s.readLoop()
 
 	return nil
 }
@@ -214,26 +332,28 @@ func (s *deepgramSession) Close() error {
 }
 
 // readLoop reads messages from the WebSocket and dispatches them.
+// On unexpected disconnection, it attempts to reconnect unless the
+// session was explicitly closed or finalized.
 func (s *deepgramSession) readLoop() {
-	defer func() {
-		s.mu.Lock()
-		s.closed = true
-		s.mu.Unlock()
-		s.conn.Close(websocket.StatusNormalClosure, "reader done")
-	}()
-
 	for {
 		_, data, err := s.conn.Read(context.Background())
 		if err != nil {
-			if websocket.CloseStatus(err) == websocket.StatusNormalClosure ||
-				websocket.CloseStatus(err) == websocket.StatusGoingAway {
+			status := websocket.CloseStatus(err)
+			if status == websocket.StatusNormalClosure || status == websocket.StatusGoingAway {
+				s.mu.Lock()
+				s.closed = true
+				s.mu.Unlock()
 				return
 			}
 			s.mu.Lock()
-			if !s.closed {
+			if !s.closed && !s.finalized {
 				s.onError(fmt.Errorf("websocket read: %w", err))
 			}
 			s.mu.Unlock()
+			// Attempt reconnection on unexpected disconnect.
+			if !s.closed && !s.finalized {
+				_ = s.reconnect()
+			}
 			return
 		}
 
@@ -244,22 +364,22 @@ func (s *deepgramSession) readLoop() {
 // handleMessage processes a WebSocket message from Deepgram.
 func (s *deepgramSession) handleMessage(data []byte) {
 	var evt struct {
-		Type      string `json:"type"`
-		Channel   string `json:"channel"`
-		Duration  float64 `json:"duration"`
-		Start     float64 `json:"start"`
-		End       float64 `json:"end"`
+		Type         string  `json:"type"`
+		Channel      string  `json:"channel"`
+		Duration     float64 `json:"duration"`
+		Start        float64 `json:"start"`
+		End          float64 `json:"end"`
 		Alternatives []struct {
-			Transcript string `json:"transcript"`
+			Transcript string  `json:"transcript"`
 			Confidence float64 `json:"confidence"`
-			Words []struct {
+			Words      []struct {
 				Word  string  `json:"word"`
 				Start float64 `json:"start"`
 				End   float64 `json:"end"`
 			} `json:"words"`
 		} `json:"alternatives"`
-		IsFinal     bool   `json:"is_final"`
-		SpeechEnded bool   `json:"speech_ended"`
+		IsFinal     bool `json:"is_final"`
+		SpeechEnded bool `json:"speech_ended"`
 		Error       struct {
 			Message string `json:"message"`
 			Code    int    `json:"code"`
@@ -324,4 +444,12 @@ func (s *deepgramSession) handleMessage(data []byte) {
 			}
 		}
 	}
+}
+
+// setFinalDone signals that final results have been received.
+func (s *deepgramSession) setFinalDone() {
+	s.finalMu.Lock()
+	s.finalDone = true
+	s.finalCond.Broadcast()
+	s.finalMu.Unlock()
 }
