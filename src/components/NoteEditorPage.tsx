@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNotesStore } from '../stores/notesStore';
 import { NoteEditor } from '../lib/editor/NoteEditor';
 import { useAutoSave } from '../lib/editor/useAutoSave';
+import { AIActionBar } from './AIActionBar';
 
 
 /**
@@ -121,6 +122,15 @@ export function NoteEditorPage() {
           <span className="note-save-error">Save error: {saveError}</span>
         )}
       </div>
+
+      <AIActionBar
+        text={plainText}
+        onResult={(result) => {
+          setPlainText(result);
+          setContentJson({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: result }] }] });
+        }}
+        disabled={!!activeNoteError || !activeNote}
+      />
 
       <NoteEditor
         contentJson={contentJson}

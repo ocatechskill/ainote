@@ -308,6 +308,65 @@ export interface VoicesListResponse {
   provider: string;
 }
 
+// ----- AI types -----
+
+export interface AIJob {
+  id: string;
+  action: string;
+  status: string;
+  prompt: string;
+  model?: string;
+  result?: string;
+  error?: string;
+  provider?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AIJobEvent {
+  jobId: string;
+  event: 'delta' | 'done' | 'error';
+  delta?: string;
+  result?: string;
+  error?: string;
+  status?: string;
+}
+
+export interface AIRunInput {
+  action: string;
+  provider: string;
+  model: string;
+  text: string;
+  language?: string;
+}
+
+export interface AIRunResponse {
+  jobId: string;
+}
+
+export interface AICancelInput {
+  jobId: string;
+}
+
+export interface AIGetInput {
+  jobId: string;
+}
+
+export interface AIListResponse {
+  jobs: AIJob[];
+}
+
+export interface AITemplatesResponse {
+  templates: AIPromptTemplate[];
+}
+
+export interface AIPromptTemplate {
+  id: string;
+  name: string;
+  text: string;
+  vars: string[];
+}
+
 export interface NoteExportResult {
   id: string;
   format: string;
@@ -371,6 +430,11 @@ export const CORE_METHODS = {
   modelsManualAdd: 'models.manual.add',
   modelsManualRemove: 'models.manual.remove',
   voicesList: 'voices.list',
+  aiRun: 'ai.run',
+  aiCancel: 'ai.cancel',
+  aiGet: 'ai.get',
+  aiList: 'ai.list',
+  aiTemplates: 'ai.templates',
   notesList: 'notes.list',
   notesGet: 'notes.get',
   notesCreate: 'notes.create',

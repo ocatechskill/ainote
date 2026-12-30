@@ -657,7 +657,7 @@ Re-run onboarding from Settings. No local model download step exists.
 - [x] **1A-12 — Models/voices discovery** (done: modelcatalog package with live provider catalog discovery + TTL cache, models service with models.list/validate/manual.add/remove and voices.list IPC handlers, ModelSelector + VoiceSelector UI with search + custom ID entry, wired into contract.ts and types.ts)
   - `providers.models`: fetch provider lists (OpenAI-compatible `/models`, OpenRouter `/models` + audio catalogs), cache with TTL, provider-specific filtering hints; manual model ID always allowed.
   - `providers.voices` where applicable (Groq/OpenAI TTS voices via curated list; custom manual voice ID; OpenRouter voice catalog if available). UI searchable select with "Custom ID…" option.
-- [ ] **1A-13 — Chat adapters & AI runner**
+- [x] **1A-13 — Chat adapters & AI runner** (done: OpenAIChatAdapter with SSE streaming + non-stream fallback, error mapping (E_AUTH/E_RATE_LIMIT/E_PROVIDER_UNAVAILABLE), ai.run/ai.cancel/ai.get/ai.list/ai.templates IPC handlers, job lifecycle with ai.delta/ai.done/ai.error events, AIActionBar UI with polish/summarize/actions/continue/translate, ModelSelector integration)
   - Generic `OpenAIChatAdapter`: SSE streaming parsing (multi-line data, comments, `[DONE]`, reasoning fields ignored safely, usage capture); non-stream fallback; timeouts; context cancellation; error mapping (`401/403 → E_AUTH`, `429 → E_RATE_LIMIT`, etc.).
   - Wire for Groq, OpenRouter, NVIDIA, OpenAI, Custom. No Anthropic yet (1B).
   - `ai.run`: prompts for polish/summarize/action items/continue/translate; job lifecycle; emits `ai.delta`/`ai.done`/`ai.error`; `ai.cancel`; tests with mock SSE servers per provider.

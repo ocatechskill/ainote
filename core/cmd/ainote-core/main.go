@@ -19,6 +19,7 @@ import (
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
 	"github.com/ainote/ainote/core/internal/paths"
+	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/models"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
@@ -102,6 +103,11 @@ func run() error {
 	providerCfgSvc := providerconfig.New(db)
 	modelsSvc := models.New(db, 10*time.Minute)
 	modelsSvc.RegisterHandlers(router)
+
+	aiSvc := ai.New(func(event string, payload any) {
+		_ = client.Emit(event, payload)
+	}, modelsSvc, providerCfgSvc)
+	aiSvc.RegisterHandlers(router)
 
 	logging.Info("store opened path=%s", dbPath)
 

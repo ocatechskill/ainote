@@ -192,6 +192,75 @@ export interface NoteFilter {
 
 export type NotesView = 'all' | 'pinned' | 'archived' | 'trashed';
 
+// ----- AI types -----
+
+export type AIAction =
+  | 'polish'
+  | 'summarize'
+  | 'action_items'
+  | 'continue'
+  | 'translate'
+  | 'custom';
+
+export type AIJobStatus = 'pending' | 'running' | 'done' | 'error' | 'cancelled';
+
+export interface AIJob {
+  id: string;
+  action: AIAction;
+  status: AIJobStatus;
+  prompt: string;
+  model?: string;
+  result?: string;
+  error?: string;
+  provider?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AIJobEvent {
+  jobId: string;
+  event: 'delta' | 'done' | 'error';
+  delta?: string;
+  result?: string;
+  error?: string;
+  status?: AIJobStatus;
+}
+
+export interface AIRunInput {
+  action: AIAction;
+  provider: string;
+  model: string;
+  text: string;
+  language?: string;
+}
+
+export interface AIRunResponse {
+  jobId: string;
+}
+
+export interface AICancelInput {
+  jobId: string;
+}
+
+export interface AIGetInput {
+  jobId: string;
+}
+
+export interface AIListResponse {
+  jobs: AIJob[];
+}
+
+export interface AITemplatesResponse {
+  templates: AIPromptTemplate[];
+}
+
+export interface AIPromptTemplate {
+  id: string;
+  name: string;
+  text: string;
+  vars: string[];
+}
+
 // ----- Provider types -----
 
 export interface ProviderPreset {
