@@ -593,7 +593,7 @@ func TestLimits(t *testing.T) {
 }
 
 func TestNewAdapterUnsupportedProvider(t *testing.T) {
-	_, err := NewAdapter("elevenlabs", providerconfig.ProviderConfig{ProviderID: "elevenlabs", BaseURL: "https://api.elevenlabs.io"}, nil)
+	_, err := NewAdapter("nonexistent", providerconfig.ProviderConfig{ProviderID: "nonexistent", BaseURL: "https://example.com"}, nil)
 	if err == nil {
 		t.Fatal("expected unsupported error")
 	}

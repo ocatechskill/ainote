@@ -232,7 +232,9 @@ func NewAdapter(providerID string, cfg providerconfig.ProviderConfig, pc *provid
 			limits:     LimitsFor(providerID),
 		}, nil
 	}
-	
+	if providerID == "elevenlabs" {
+		return NewElevenLabsAdapter(providerID, cfg, pc)
+	}
 
 	return &OpenAICompatibleAdapter{
 		providerID: providerID,

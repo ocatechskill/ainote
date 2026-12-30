@@ -436,24 +436,32 @@ func TestOpenAITTSTimeout(t *testing.T) {
 }
 
 func TestNewTTSAdapter(t *testing.T) {
-	if _, err := NewAdapter("elevenlabs", providerconfig.ProviderConfig{ProviderID: "elevenlabs", BaseURL: "https://api.elevenlabs.io"}, nil); err == nil || ipcCode(t, err) != ipc.CodeUnsupported {
-		t.Errorf("unsupported provider: %v", err)
+	a, err := NewAdapter("elevenlabs", providerconfig.ProviderConfig{ProviderID: "elevenlabs", BaseURL: "https://api.elevenlabs.io"}, nil)
+	if err != nil {
+		t.Fatalf("NewAdapter elevenlabs: %v", err)
+	}
+	impl, ok := a.(*ElevenLabsAdapter)
+	if !ok {
+		t.Fatalf("type = %T", a)
+	}
+	if impl.ProviderID() != "elevenlabs" {
+		t.Errorf("providerID = %q", impl.ProviderID())
 	}
 	if _, err := NewAdapter("custom", providerconfig.ProviderConfig{ProviderID: "custom"}, nil); err == nil || ipcCode(t, err) != ipc.CodeBadRequest {
 		t.Errorf("custom without base URL: %v", err)
 	}
-	a, err := NewAdapter("groq", providerconfig.ProviderConfig{ProviderID: "groq"}, nil)
-	if err != nil {
-		t.Fatalf("NewAdapter: %v", err)
+	gadapter, gerr := NewAdapter("groq", providerconfig.ProviderConfig{ProviderID: "groq"}, nil)
+	if gerr != nil {
+		t.Fatalf("NewAdapter: %v", gerr)
 	}
-	impl, ok := a.(*OpenAITTSAdapter)
+	impl2, ok := gadapter.(*OpenAITTSAdapter)
 	if !ok {
-		t.Fatalf("type = %T", a)
+		t.Fatalf("type = %T", gadapter)
 	}
-	if impl.baseURL != "https://api.groq.com/openai/v1" || impl.authHeader != "Authorization" || impl.authScheme != "Bearer" {
-		t.Errorf("adapter fields: base=%q header=%q scheme=%q", impl.baseURL, impl.authHeader, impl.authScheme)
+	if impl2.baseURL != "https://api.groq.com/openai/v1" || impl2.authHeader != "Authorization" || impl2.authScheme != "Bearer" {
+		t.Errorf("adapter fields: base=%q header=%q scheme=%q", impl2.baseURL, impl2.authHeader, impl2.authScheme)
 	}
-	if a.ProviderID() != "groq" {
-		t.Errorf("providerID = %q", a.ProviderID())
+	if gadapter.ProviderID() != "groq" {
+		t.Errorf("providerID = %q", gadapter.ProviderID())
 	}
 }
