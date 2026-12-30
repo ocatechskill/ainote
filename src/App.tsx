@@ -3,7 +3,7 @@ import { app, computer, os, window as neuWindow } from '@neutralinojs/lib';
 
 import { onCoreEventNotification, request, type CoreEvent } from './core';
 import { WindowController } from './lib/window-controller';
-import { bridge } from './lib/core-bridge';
+import { bridge, type CoreError } from './lib/core-bridge';
 import { NoteEditorPage } from './components/NoteEditorPage';
 import { NotesList } from './components/NotesList';
 import { NotesSidebar } from './components/NotesSidebar';
@@ -79,6 +79,7 @@ export default function App() {
   const [lastSummary, setLastSummary] = useState<AudioSummary | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [preferredDeviceId, setPreferredDeviceId] = useState<string | null>(null);
 
   // ------------------------------------------------------------------
   // Dictation (1A-19)
@@ -276,7 +277,7 @@ export default function App() {
   }, [pushLog]);
 
   const startRecording = useCallback(
-    async (maxDurationMs: number, source: TriggerSource = 'ui'): Promise<void> => {
+    async (maxDurationMs: number, source: TriggerSource = 'ui', deviceId?: string): Promise<void> => {
       if (recordingRef.current || startPromiseRef.current) return;
       setRecordingBusy(true);
       setAudioError(null);
@@ -284,12 +285,12 @@ export default function App() {
       setLevelDurationMs(null);
       pushLog(
         'info',
-        `audio.record.start requested (${maxDurationMs > 0 ? `${maxDurationMs / 1000}s auto-stop` : 'manual stop'}, ${source}).`,
+        `audio.record.start requested (${maxDurationMs > 0 ? `${maxDurationMs / 1000}s auto-stop` : 'manual stop'}, ${source}, device=${deviceId ?? 'default'}).`,
       );
 
       const task = (async () => {
         try {
-          const start = await request<AudioStart>('audio.record.start', { maxDurationMs }, 15_000);
+          const start = await request<AudioStart>('audio.record.start', { maxDurationMs, deviceId }, 15_000);
           const view: RecordingView = {
             sessionId: start.sessionId,
             path: start.path,
@@ -318,6 +319,20 @@ export default function App() {
       } finally {
         startPromiseRef.current = null;
         setRecordingBusy(false);
+      }
+    },
+    [pushLog],
+  );
+
+  const onDeviceChange = useCallback(
+    async (deviceId: string) => {
+      setPreferredDeviceId(deviceId);
+      try {
+        await request('settings.set', { key: 'audio.deviceId', value: deviceId }, 10_000);
+        pushLog('info', `Preferred microphone set to device ${deviceId}.`);
+      } catch (err) {
+        const ce = err as CoreError;
+        pushLog('error', `Failed to save preferred device: ${ce?.message ?? err}`);
       }
     },
     [pushLog],
@@ -367,11 +382,11 @@ export default function App() {
   );
 
   const toggleDictation = useCallback(
-    async (_source: TriggerSource) => {
+    async (_source: TriggerSource, deviceId?: string) => {
       if (dictationIsActive) {
         await stopDictation();
       } else {
-        await startDictation();
+        await startDictation({ deviceId });
       }
     },
     [dictationIsActive, startDictation, stopDictation],
@@ -385,7 +400,7 @@ export default function App() {
       pushLog('event', `hotkey.triggered · ${actionLabel(payload.action)} · ${payload.at}`);
       if (payload.action === 'toggleDictation') {
         hotkeyAnchorRef.current = receivedAt;
-        void toggleDictation('hotkey');
+        void toggleDictation('hotkey', preferredDeviceId || undefined);
       } else if (payload.action === 'newNote') {
         void showWindow();
         pushLog('info', 'New note requested by hotkey: window shown (document creation arrives in Phase 1A).');
@@ -573,6 +588,18 @@ export default function App() {
           setShowOnboarding(true);
         }
       }
+
+      // Load preferred microphone device from settings.
+      try {
+        const res = await request<{ value: string }>('settings.get', {
+          key: 'audio.deviceId',
+        }, 10_000);
+        if (!cancelled && res.value) {
+          setPreferredDeviceId(res.value);
+        }
+      } catch {
+        // No preferred device set — use system default.
+      }
     })();
 
     return () => {
@@ -627,7 +654,7 @@ export default function App() {
           break;
         case 'toggle-dictation':
           pushLog('event', 'Tray: Start/Stop dictation.');
-          void toggleDictation('tray');
+          void toggleDictation('tray', preferredDeviceId || undefined);
           break;
         case 'new-note':
           pushLog('info', 'Tray: New note.');
@@ -730,7 +757,7 @@ export default function App() {
               type="button"
               data-no-drag
               className={`pill-rec ${recActive || dictationIsActive ? 'is-on' : ''}`}
-              onClick={() => void toggleDictation('ui')}
+              onClick={() => void toggleDictation('ui', preferredDeviceId || undefined)}
               disabled={!coreOnline || recordingBusy}
               aria-label={dictationIsActive ? 'Stop dictation' : 'Start dictation'}
               title={dictationIsActive ? 'Stop dictation' : 'Start dictation'}
@@ -871,9 +898,11 @@ export default function App() {
                 levelDurationMs={levelDurationMs}
                 summary={lastSummary}
                 audioError={audioError}
-                onStart={(ms) => void startRecording(ms, 'ui')}
+                preferredDeviceId={preferredDeviceId}
+                onStart={(ms) => void startRecording(ms, 'ui', preferredDeviceId || undefined)}
                 onStop={() => void stopRecording('ui')}
                 onRefreshDevices={() => void refreshDevices()}
+                onDeviceChange={onDeviceChange}
               />
               <HotkeysCard
                 hotkeys={hotkeys}

@@ -14,9 +14,11 @@ interface Props {
   levelDurationMs: number | null;
   summary: AudioSummary | null;
   audioError: string | null;
-  onStart: (maxDurationMs: number) => void;
+  preferredDeviceId: string | null;
+  onStart: (maxDurationMs: number, deviceId?: string) => void;
   onStop: () => void;
   onRefreshDevices: () => void;
+  onDeviceChange: (deviceId: string) => void;
 }
 
 const AUTO_STOP_OPTIONS = [5, 15, 30];
@@ -33,9 +35,11 @@ export function AudioCard({
   levelDurationMs,
   summary,
   audioError,
+  preferredDeviceId,
   onStart,
   onStop,
   onRefreshDevices,
+  onDeviceChange,
 }: Props) {
   const levelPct = rmsToPercent(levelRms);
   const unavailable = !coreOnline || busy;
@@ -56,6 +60,22 @@ export function AudioCard({
             <RefreshIcon size={12} /> {devicesLoading ? 'Scanning…' : 'Refresh'}
           </button>
         </div>
+        <div className="device-select">
+          <label htmlFor="mic-select">Input device:</label>
+          <select
+            id="mic-select"
+            value={preferredDeviceId ?? ''}
+            onChange={(e) => onDeviceChange(e.target.value)}
+            disabled={!coreOnline || devicesLoading || devices.length === 0}
+          >
+            <option value="">System default</option>
+            {devices.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name || 'Unnamed device'} {d.isDefault ? ' (default)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
         {devices.length > 0 ? (
           <ul className="device-list">
             {devices.map((d) => (
@@ -65,6 +85,7 @@ export function AudioCard({
                   {d.name || 'Unnamed capture device'}
                 </span>
                 {d.isDefault ? <span className="tag tag-ok">Default</span> : null}
+                {preferredDeviceId === d.id ? <span className="tag tag-active">Selected</span> : null}
               </li>
             ))}
           </ul>
@@ -118,7 +139,7 @@ export function AudioCard({
           <button
             type="button"
             className="btn primary"
-            onClick={() => onStart(0)}
+            onClick={() => onStart(0, preferredDeviceId || undefined)}
             disabled={unavailable}
           >
             <RecordIcon /> Start recording
@@ -128,7 +149,7 @@ export function AudioCard({
               key={seconds}
               type="button"
               className="btn ghost"
-              onClick={() => onStart(seconds * 1000)}
+              onClick={() => onStart(seconds * 1000, preferredDeviceId || undefined)}
               disabled={unavailable}
             >
               {seconds}s auto-stop

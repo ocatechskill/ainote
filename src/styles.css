@@ -936,6 +936,46 @@ kbd {
   font-size: 11.5px;
 }
 
+.device-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.device-select label {
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+  white-space: nowrap;
+}
+
+.device-select select {
+  flex: 1;
+  min-width: 0;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  color: #fff;
+  font-size: 11.5px;
+  padding: 4px 8px;
+  outline: none;
+}
+
+.device-select select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.device-select select option {
+  background: rgba(0, 0, 0, 0.8);
+  color: #fff;
+}
+
 .device-name {
   flex: 1 1 auto;
   min-width: 0;
