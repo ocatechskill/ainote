@@ -528,4 +528,57 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 		}
 		return map[string]any{"notes": notes}, nil
 	})
+
+	router.Handle("notes.export", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID     string `json:"id"`
+			Format string `json:"format"` // "markdown", "txt", "json"
+			Path   string `json:"path"`   // full destination path from os.showSaveDialog
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.export parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		if strings.TrimSpace(p.Format) == "" {
+			p.Format = "markdown"
+		}
+		if strings.TrimSpace(p.Path) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "path is required")
+		}
+
+		note, err := notesRepo.Get(p.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, ipc.Err(ipc.CodeNotFound, "note not found: "+p.ID)
+			}
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+
+		var content string
+		switch p.Format {
+		case "txt":
+			content = note.PlainText
+		case "json":
+			b, merr := json.MarshalIndent(note, "", "  ")
+			if merr != nil {
+				return nil, ipc.Err(ipc.CodeInternal, merr.Error())
+			}
+			content = string(b)
+		default: // markdown
+			title := note.Title
+			if title == "" {
+				title = "Untitled"
+			}
+			content = fmt.Sprintf("# %s\n\n%s\n\n---\n*Exported from AINote at %s*", title, note.PlainText, time.Now().UTC().Format(time.RFC3339))
+		}
+
+		if err := os.WriteFile(p.Path, []byte(content), 0o600); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, fmt.Sprintf("write export file: %v", err))
+		}
+
+		logging.Info("note exported id=%s format=%s path=%s", p.ID, p.Format, p.Path)
+		return map[string]any{"id": p.ID, "format": p.Format, "path": p.Path, "bytes": len(content)}, nil
+	})
 }

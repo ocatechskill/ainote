@@ -157,6 +157,13 @@ export interface ProviderSmokeResponse {
   logFile: string;
 }
 
+export interface NoteExportResult {
+  id: string;
+  format: string;
+  path: string;
+  bytes: number;
+}
+
 // ----- Events -----
 
 export interface CoreReadyPayload {
@@ -199,6 +206,14 @@ export const CORE_METHODS = {
   audioRecordStart: 'audio.record.start',
   audioRecordStop: 'audio.record.stop',
   providersSmoke: 'providers.smoke',
+  notesList: 'notes.list',
+  notesGet: 'notes.get',
+  notesCreate: 'notes.create',
+  notesUpdate: 'notes.update',
+  notesDelete: 'notes.delete',
+  notesRestore: 'notes.restore',
+  notesSearch: 'notes.search',
+  notesExport: 'notes.export',
 } as const;
 
 export type CoreMethod = (typeof CORE_METHODS)[keyof typeof CORE_METHODS];

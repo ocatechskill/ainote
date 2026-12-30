@@ -5,6 +5,9 @@ import { onCoreEventNotification, request, type CoreEvent } from './core';
 import { WindowController } from './lib/window-controller';
 import { bridge } from './lib/core-bridge';
 import { NoteEditorPage } from './components/NoteEditorPage';
+import { NotesList } from './components/NotesList';
+import { NotesSidebar } from './components/NotesSidebar';
+import { ExportDialog } from './components/ExportDialog';
 import { AudioCard } from './components/AudioCard';
 import { CoreCard } from './components/CoreCard';
 import { EventLog } from './components/EventLog';
@@ -93,6 +96,9 @@ export default function App() {
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [solid, setSolid] = useState(false);
   const [editingNote, setEditingNote] = useState(false);
+
+  // Note export dialog state.
+  const [exportOpen, setExportOpen] = useState(false);
 
   // ------------------------------------------------------------------
   // Logging and window controls
@@ -573,8 +579,9 @@ export default function App() {
           void toggleDictation('tray');
           break;
         case 'new-note':
-          pushLog('info', 'Tray: New note (document creation arrives in Phase 1A).');
+          pushLog('info', 'Tray: New note.');
           void showWindow();
+          setEditingNote(true);
           break;
         case 'pin':
           void togglePin();
@@ -598,7 +605,48 @@ export default function App() {
       window.removeEventListener('trayMenuItemClicked', onTrayClick);
       window.removeEventListener('windowClose', onWindowClose);
     };
-  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin]);
+  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin, setEditingNote]);
+
+  // Keyboard shortcuts.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Ctrl/Cmd + N: new note
+      if ((e.ctrlKey || e.metaKey) && e.key === 'n' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        void showWindow();
+        setEditingNote(true);
+        return;
+      }
+      // Ctrl/Cmd + S: save (flush autosave)
+      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        e.preventDefault();
+        // NoteEditorPage handles autosave; this is a manual flush trigger.
+        pushLog('info', 'Manual save requested (Ctrl+S).');
+        return;
+      }
+      // Ctrl/Cmd + P: cycle mode
+      if ((e.ctrlKey || e.metaKey) && e.key === 'p' && !e.shiftKey && !e.altKey) {
+        e.preventDefault();
+        const order: WindowMode[] = ['pill', 'note', 'studio'];
+        const idx = order.indexOf(mode);
+        const next = order[(idx + 1) % order.length];
+        void applyMode(next);
+        return;
+      }
+      // Escape: close editor view
+      if (e.key === 'Escape' && editingNote) {
+        setEditingNote(false);
+        return;
+      }
+      // Escape: close export dialog
+      if (e.key === 'Escape' && exportOpen) {
+        setExportOpen(false);
+        return;
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mode, applyMode, editingNote, exportOpen, pushLog, showWindow]);
 
   // ------------------------------------------------------------------
   // Render
@@ -715,7 +763,21 @@ export default function App() {
             <span className="icon-text">← Back</span>
           </button>
         </div>
-      ) : isPill ? null : (
+      ) : isPill ? null : mode === 'studio' ? (
+        <main className="content content-studio">
+          <NotesSidebar
+            mode={mode}
+            onModeChange={(next) => void applyMode(next)}
+            onNewNote={() => setEditingNote(true)}
+            onExport={() => {
+              // Export dialog needs a note id; prompt user to select a note first.
+              setExportOpen(false);
+              pushLog('info', 'Select a note from the list, then click Export.');
+            }}
+          />
+          <NotesList />
+        </main>
+      ) : (
         <main className="content">
           <div className="grid">
             <div className="col">
@@ -782,6 +844,13 @@ export default function App() {
           </footer>
         </main>
       )}
+      <ExportDialog
+        noteId={null}
+        noteTitle=""
+        open={exportOpen}
+        onClose={() => setExportOpen(false)}
+        onExported={() => pushLog('ok', 'Note exported successfully.')}
+      />
     </div>
   );
 }

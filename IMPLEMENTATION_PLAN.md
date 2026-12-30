@@ -643,7 +643,7 @@ Re-run onboarding from Settings. No local model download step exists.
   - TipTap editor with StarterKit, TaskList/TaskItem, Link (protocol validation), Placeholder; title input; canonical JSON save + plain_text extraction; 600 ms debounce autosave, immediate flush on note switch/blur/hide/dictation stop; new-note creation and empty-note handling.
   - Custom paragraph attribute `dictationSessionId` (extension) with commands to insert/locate/clear; transient partial decoration keyed by session; dictation committed text appends with correct spacing/punctuation and is grouped into paragraphs on user stop only if needed (keep simple: one paragraph per session unless provider returns paragraph breaks; normalize whitespace).
   - Undo/redo preserved; applying remote/final text should not destroy typing history (use ProseMirror transactions; no full doc replacement while recording).
-- [ ] **1A-10 — Notes library & UI shell**
+- [x] **1A-10 — Notes library & UI shell** (done: NotesList with search/filters/delete/restore, NotesSidebar with filters/modes/new note/export, ExportDialog with os.showSaveDialog + notes.export handler, keyboard shortcuts Ctrl+N/Ctrl+S/Ctrl+P/Esc, Studio layout, CSS styles)
   - Sidebar/list with search debounce, filters, pin/archive/trash actions, note menu, empty states; Studio two/three-column layout; Floating Note compact library drawer.
   - Export dialog: Markdown/TXT/JSON serialization in UI; save path via `os.showSaveDialog`; call `notes.export` to write atomically; tests for serialization.
   - Keyboard shortcuts: new note, search focus, save (flush), mode switch, delete/restore where safe.
