@@ -191,3 +191,68 @@ export interface NoteFilter {
 }
 
 export type NotesView = 'all' | 'pinned' | 'archived' | 'trashed';
+
+// ----- Provider types -----
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  tier: string;
+  baseUrl: string;
+  authHeader: string;
+  authScheme: string;
+  capabilities: string[];
+  chatModels?: string[];
+  sttModels?: string[];
+  ttsModels?: string[];
+  ttsVoices?: string[];
+  keyEnvVars?: string[];
+}
+
+export interface ProviderPresetView extends ProviderPreset {
+  configured: boolean;
+}
+
+export interface ProviderConfig {
+  id: string;
+  providerId: string;
+  baseUrl: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled: boolean;
+  hasKey: boolean;
+  keyHint?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProviderCreateInput {
+  providerId: string;
+  baseUrl: string;
+  apiKey?: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled?: boolean;
+}
+
+export interface ProviderUpdateInput {
+  apiKey?: string;
+  baseUrl?: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled?: boolean;
+}
+
+export interface TaskRoute {
+  task: string;
+  providerId: string;
+  modelId?: string;
+  voiceId?: string;
+  updatedAt?: string;
+}

@@ -157,6 +157,109 @@ export interface ProviderSmokeResponse {
   logFile: string;
 }
 
+// ----- Provider config types -----
+
+export interface ProviderConfig {
+  id: string;
+  providerId: string;
+  baseUrl: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled: boolean;
+  hasKey: boolean;
+  keyHint?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProviderPreset {
+  id: string;
+  name: string;
+  tier: string;
+  baseUrl: string;
+  authHeader: string;
+  authScheme: string;
+  capabilities: string[];
+  chatModels?: string[];
+  sttModels?: string[];
+  ttsModels?: string[];
+  ttsVoices?: string[];
+  keyEnvVars?: string[];
+}
+
+export interface ProviderPresetView extends ProviderPreset {
+  configured: boolean;
+}
+
+export interface ProviderCreateInput {
+  providerId: string;
+  baseUrl: string;
+  apiKey?: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled?: boolean;
+}
+
+export interface ProviderUpdateInput {
+  apiKey?: string;
+  baseUrl?: string;
+  chatModel?: string;
+  sttModel?: string;
+  ttsModel?: string;
+  ttsVoice?: string;
+  isEnabled?: boolean;
+}
+
+export interface TaskRoute {
+  task: string;
+  providerId: string;
+  modelId?: string;
+  voiceId?: string;
+  updatedAt?: string;
+}
+
+export interface ProviderConfigListResponse {
+  configs: ProviderConfig[];
+}
+
+export interface ProviderConfigGetResponse {
+  config: ProviderConfig;
+}
+
+export interface ProviderConfigCreateResponse {
+  config: ProviderConfig;
+}
+
+export interface ProviderConfigUpdateResponse {
+  config: ProviderConfig;
+}
+
+export interface ProviderConfigDeleteResponse {
+  id: string;
+}
+
+export interface ProviderTestResponse {
+  id: string;
+  ok: boolean;
+}
+
+export interface ProviderPresetsResponse {
+  presets: ProviderPresetView[];
+}
+
+export interface ProviderRoutesResponse {
+  routes: TaskRoute[];
+}
+
+export interface ProviderRouteSetResponse {
+  task: string;
+  providerId: string;
+}
+
 export interface NoteExportResult {
   id: string;
   format: string;
@@ -206,6 +309,15 @@ export const CORE_METHODS = {
   audioRecordStart: 'audio.record.start',
   audioRecordStop: 'audio.record.stop',
   providersSmoke: 'providers.smoke',
+  providersPresets: 'providers.presets',
+  providersList: 'providers.list',
+  providersGet: 'providers.get',
+  providersCreate: 'providers.create',
+  providersUpdate: 'providers.update',
+  providersDelete: 'providers.delete',
+  providersTest: 'providers.test',
+  providersRoutes: 'providers.routes',
+  providersRouteSet: 'providers.route.set',
   notesList: 'notes.list',
   notesGet: 'notes.get',
   notesCreate: 'notes.create',

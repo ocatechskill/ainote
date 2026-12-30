@@ -19,6 +19,7 @@ import (
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
 	"github.com/ainote/ainote/core/internal/paths"
+	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
 	"github.com/ainote/ainote/core/internal/secrets"
 	"github.com/ainote/ainote/core/internal/settings"
@@ -97,6 +98,7 @@ func run() error {
 	defer db.Close()
 	settingsSvc := settings.New(db)
 	notesRepo := store.NewNoteRepository(db)
+	providerCfgSvc := providerconfig.New(db)
 
 	logging.Info("store opened path=%s", dbPath)
 
@@ -132,7 +134,7 @@ func run() error {
 		}
 	}
 
-	registerHandlers(router, recorder, hotkeyManager, settingsSvc, notesRepo, recDir)
+	registerHandlers(router, recorder, hotkeyManager, settingsSvc, notesRepo, providerCfgSvc, recDir)
 
 	_ = client.Emit("core.ready", map[string]any{
 		"coreVersion":  coreVersion,
@@ -161,7 +163,7 @@ func handleRequest(ctx context.Context, client *extension.Client, router *ipc.Ro
 	}
 }
 
-func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, notesRepo *store.NoteRepository, recordingDir string) {
+func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, notesRepo *store.NoteRepository, providerCfgSvc *providerconfig.Service, recordingDir string) {
 	router.Handle("app.ping", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		return map[string]any{
 			"pong":        true,
@@ -580,5 +582,162 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 
 		logging.Info("note exported id=%s format=%s path=%s", p.ID, p.Format, p.Path)
 		return map[string]any{"id": p.ID, "format": p.Format, "path": p.Path, "bytes": len(content)}, nil
+	})
+
+	router.Handle("providers.presets", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		views, err := providerCfgSvc.Presets()
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"presets": views}, nil
+	})
+
+	router.Handle("providers.list", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		configs, err := providerCfgSvc.List()
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"configs": configs}, nil
+	})
+
+	router.Handle("providers.get", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.get parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		cfg, err := providerCfgSvc.Get(p.ID)
+		if err != nil {
+			if errors.Is(err, providerconfig.ErrNotFound) {
+				return nil, ipc.Err(ipc.CodeNotFound, "provider config not found: "+p.ID)
+			}
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"config": cfg}, nil
+	})
+
+	router.Handle("providers.create", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ProviderID string  `json:"providerId"`
+			BaseURL    string  `json:"baseUrl"`
+			APIKey     string  `json:"apiKey,omitempty"`
+			ChatModel  *string `json:"chatModel,omitempty"`
+			STTModel   *string `json:"sttModel,omitempty"`
+			TTSModel   *string `json:"ttsModel,omitempty"`
+			TTSVoice   *string `json:"ttsVoice,omitempty"`
+			IsEnabled  bool    `json:"isEnabled"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.create parameters")
+		}
+		cfg, err := providerCfgSvc.Create(providerconfig.CreateInput{
+			ProviderID: p.ProviderID,
+			BaseURL:    p.BaseURL,
+			APIKey:     p.APIKey,
+			ChatModel:  p.ChatModel,
+			STTModel:   p.STTModel,
+			TTSModel:   p.TTSModel,
+			TTSVoice:   p.TTSVoice,
+			IsEnabled:  p.IsEnabled,
+		})
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"config": cfg}, nil
+	})
+
+	router.Handle("providers.update", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID        string  `json:"id"`
+			APIKey    *string `json:"apiKey,omitempty"`
+			BaseURL   *string `json:"baseUrl,omitempty"`
+			ChatModel *string `json:"chatModel,omitempty"`
+			STTModel  *string `json:"sttModel,omitempty"`
+			TTSModel  *string `json:"ttsModel,omitempty"`
+			TTSVoice  *string `json:"ttsVoice,omitempty"`
+			IsEnabled *bool   `json:"isEnabled,omitempty"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.update parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		cfg, err := providerCfgSvc.Update(p.ID, providerconfig.UpdateInput{
+			APIKey:    p.APIKey,
+			BaseURL:   p.BaseURL,
+			ChatModel: p.ChatModel,
+			STTModel:  p.STTModel,
+			TTSModel:  p.TTSModel,
+			TTSVoice:  p.TTSVoice,
+			IsEnabled: p.IsEnabled,
+		})
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"config": cfg}, nil
+	})
+
+	router.Handle("providers.delete", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.delete parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		if err := providerCfgSvc.Delete(p.ID); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"id": p.ID}, nil
+	})
+
+	router.Handle("providers.test", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.test parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		if err := providerCfgSvc.TestConnection(p.ID); err != nil {
+			return nil, ipc.Err(ipc.CodeProviderUnavailable, err.Error())
+		}
+		return map[string]any{"id": p.ID, "ok": true}, nil
+	})
+
+	router.Handle("providers.routes", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		routes, err := providerCfgSvc.ListTaskRoutes()
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"routes": routes}, nil
+	})
+
+	router.Handle("providers.route.set", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Task       string  `json:"task"`
+			ProviderID string  `json:"providerId"`
+			ModelID    *string `json:"modelId,omitempty"`
+			VoiceID    *string `json:"voiceId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.route.set parameters")
+		}
+		if strings.TrimSpace(p.Task) == "" || strings.TrimSpace(p.ProviderID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "task and providerId are required")
+		}
+		if err := providerCfgSvc.SetTaskRoute(p.Task, p.ProviderID, p.ModelID, p.VoiceID); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"task": p.Task, "providerId": p.ProviderID}, nil
 	})
 }

@@ -8,6 +8,7 @@ import { NoteEditorPage } from './components/NoteEditorPage';
 import { NotesList } from './components/NotesList';
 import { NotesSidebar } from './components/NotesSidebar';
 import { ExportDialog } from './components/ExportDialog';
+import { ProvidersManagement } from './components/ProvidersManagement';
 import { AudioCard } from './components/AudioCard';
 import { CoreCard } from './components/CoreCard';
 import { EventLog } from './components/EventLog';
@@ -822,6 +823,7 @@ export default function App() {
                 onRefreshDisplays={() => void refreshDisplays()}
                 onHide={() => void hideWindow()}
               />
+              <ProvidersManagement coreOnline={coreOnline} />
               <ProvidersCard
                 coreOnline={coreOnline}
                 running={providersRunning}
