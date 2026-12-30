@@ -37,10 +37,10 @@ Text:
 
 // PromptTemplate is a named prompt template with variables.
 type PromptTemplate struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Text    string `json:"text"`
-	Vars    []string `json:"vars"` // variable names, e.g. ["TEXT", "LANGUAGE"]
+	ID   string   `json:"id"`
+	Name string   `json:"name"`
+	Text string   `json:"text"`
+	Vars []string `json:"vars"` // variable names, e.g. ["TEXT", "LANGUAGE"]
 }
 
 // BuiltinTemplates returns the built-in prompt templates.

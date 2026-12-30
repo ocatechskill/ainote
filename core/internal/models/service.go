@@ -188,12 +188,10 @@ func (s *Service) Voices(ctx context.Context, providerID string) ([]modelcatalog
 func (s *Service) fetchVoices(ctx context.Context, providerID string) ([]modelcatalog.Model, error) {
 	switch providerID {
 	case "groq":
-		return []modelcatalog.Model{
-			{ID: "Fritz-PlayAI", Name: "Fritz", Capabilities: []modelcatalog.ModelCapability{modelcatalog.CapTTS}, Source: "groq"},
-			{ID: "Arista-PlayAI", Name: "Arista", Capabilities: []modelcatalog.ModelCapability{modelcatalog.CapTTS}, Source: "groq"},
-			{ID: "Deedee-PlayAI", Name: "Deedee", Capabilities: []modelcatalog.ModelCapability{modelcatalog.CapTTS}, Source: "groq"},
-			{ID: "Customer-PlayAI", Name: "Customer", Capabilities: []modelcatalog.ModelCapability{modelcatalog.CapTTS}, Source: "groq"},
-		}, nil
+		// Groq decommissioned the PlayAI TTS models (verified 2026-12-30: no
+		// TTS models on /models), so there are no curated voices. Users can
+		// still enter a manual voice ID if Groq restores a TTS model.
+		return nil, nil
 	case "openrouter":
 		// OpenRouter TTS voices come from the audio/speech models endpoint.
 		models, err := s.catalog.Get(ctx, "openrouter", nil)
@@ -238,7 +236,7 @@ func (s *Service) fetchVoices(ctx context.Context, providerID string) ([]modelca
 
 // listHandlerInput is the input for models.list.
 type listHandlerInput struct {
-	Provider  string `json:"provider"`
+	Provider   string `json:"provider"`
 	Capability string `json:"capability,omitempty"`
 }
 
@@ -294,9 +292,9 @@ func (s *Service) RegisterHandlers(router *ipc.Router) {
 
 	router.Handle("models.manual.add", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		var p struct {
-			Provider      string   `json:"provider"`
-			Model         string   `json:"model"`
-			Capabilities  []string `json:"capabilities,omitempty"`
+			Provider     string   `json:"provider"`
+			Model        string   `json:"model"`
+			Capabilities []string `json:"capabilities,omitempty"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, ipc.Err(ipc.CodeBadRequest, "invalid models.manual.add parameters")

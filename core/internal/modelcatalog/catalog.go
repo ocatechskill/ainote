@@ -17,18 +17,18 @@ import (
 type ModelCapability string
 
 const (
-	CapChat    ModelCapability = "chat"
-	CapSTT     ModelCapability = "stt"
-	CapTTS     ModelCapability = "tts"
+	CapChat ModelCapability = "chat"
+	CapSTT  ModelCapability = "stt"
+	CapTTS  ModelCapability = "tts"
 )
 
 // Model is a single discovered model.
 type Model struct {
-	ID           string             `json:"id"`
-	Name         string             `json:"name,omitempty"`
-	Capabilities []ModelCapability  `json:"capabilities"`
-	Source       string             `json:"source"` // preset id or "manual"
-	ContextLen   int                `json:"contextLen,omitempty"`
+	ID           string            `json:"id"`
+	Name         string            `json:"name,omitempty"`
+	Capabilities []ModelCapability `json:"capabilities"`
+	Source       string            `json:"source"` // preset id or "manual"
+	ContextLen   int               `json:"contextLen,omitempty"`
 }
 
 // Catalog is a thread-safe model cache with TTL.
@@ -90,7 +90,8 @@ func (c *Catalog) Get(ctx context.Context, providerID string, manualModels []Mod
 func (c *Catalog) fetchProviderModels(ctx context.Context, providerID string) ([]Model, error) {
 	switch providerID {
 	case "groq":
-		return c.fetchOpenAICompatible(ctx, "https://api.groq.com/openai/v1/models", "groq", []ModelCapability{CapChat, CapSTT, CapTTS})
+		// Groq has no TTS models as of 2026-12-30 (PlayAI TTS decommissioned).
+		return c.fetchOpenAICompatible(ctx, "https://api.groq.com/openai/v1/models", "groq", []ModelCapability{CapChat, CapSTT})
 	case "openrouter":
 		return c.fetchOpenRouter(ctx)
 	case "nvidia":

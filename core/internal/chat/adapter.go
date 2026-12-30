@@ -18,17 +18,17 @@ import (
 
 // ChatMessage is a single message in a chat conversation.
 type ChatMessage struct {
-	Role    string `json:"role"`    // "system", "user", "assistant"
+	Role    string `json:"role"` // "system", "user", "assistant"
 	Content string `json:"content"`
 }
 
 // ChatRequest is a chat completion request.
 type ChatRequest struct {
-	Model     string        `json:"model"`
-	Messages  []ChatMessage `json:"messages"`
-	Stream    bool          `json:"stream"`
-	MaxTokens int           `json:"max_tokens,omitempty"`
-	Temperature float64     `json:"temperature,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []ChatMessage `json:"messages"`
+	Stream      bool          `json:"stream"`
+	MaxTokens   int           `json:"max_tokens,omitempty"`
+	Temperature float64       `json:"temperature,omitempty"`
 }
 
 // ChatResponse is a non-streaming chat completion response.
@@ -42,9 +42,9 @@ type ChatResponse struct {
 		TotalTokens      int `json:"total_tokens"`
 	} `json:"usage"`
 	Choices []struct {
-		Index        int `json:"index"`
+		Index        int         `json:"index"`
 		Message      ChatMessage `json:"message"`
-		FinishReason string  `json:"finish_reason"`
+		FinishReason string      `json:"finish_reason"`
 	} `json:"choices"`
 }
 
@@ -54,29 +54,29 @@ type ChatChunk struct {
 	Model   string `json:"model"`
 	Created int64  `json:"created"`
 	Choices []struct {
-		Index        int     `json:"index"`
+		Index        int         `json:"index"`
 		Delta        ChatMessage `json:"delta"`
-		FinishReason string  `json:"finish_reason,omitempty"`
+		FinishReason string      `json:"finish_reason,omitempty"`
 	} `json:"choices"`
 }
 
 // ErrorInfo is a normalized provider error.
 type ErrorInfo struct {
-	Code    string `json:"code"`    // E_AUTH, E_RATE_LIMIT, E_PROVIDER_UNAVAILABLE, E_INTERNAL
+	Code    string `json:"code"` // E_AUTH, E_RATE_LIMIT, E_PROVIDER_UNAVAILABLE, E_INTERNAL
 	Message string `json:"message"`
 	HTTP    int    `json:"http,omitempty"`
 }
 
 // ChatResult is the result of a chat completion.
 type ChatResult struct {
-	Text         string   `json:"text"`
-	Model        string   `json:"model"`
-	PromptTokens int      `json:"promptTokens"`
-	CompletionTokens int   `json:"completionTokens"`
-	TotalTokens  int      `json:"totalTokens"`
-	FinishReason string   `json:"finishReason"`
-	Streamed     bool     `json:"streamed"`
-	Chunks       int      `json:"chunks"`
+	Text             string `json:"text"`
+	Model            string `json:"model"`
+	PromptTokens     int    `json:"promptTokens"`
+	CompletionTokens int    `json:"completionTokens"`
+	TotalTokens      int    `json:"totalTokens"`
+	FinishReason     string `json:"finishReason"`
+	Streamed         bool   `json:"streamed"`
+	Chunks           int    `json:"chunks"`
 }
 
 // Adapter is a chat completion adapter.
@@ -197,11 +197,11 @@ func (a *OpenAIChatAdapter) doRequest(ctx context.Context, req ChatRequest, onDe
 			return ChatResult{}, fmt.Errorf("parse response: %w", err)
 		}
 		result := ChatResult{
-			Model:          cr.Model,
-			PromptTokens:   cr.Usage.PromptTokens,
+			Model:            cr.Model,
+			PromptTokens:     cr.Usage.PromptTokens,
 			CompletionTokens: cr.Usage.CompletionTokens,
-			TotalTokens:    cr.Usage.TotalTokens,
-			Streamed:       false,
+			TotalTokens:      cr.Usage.TotalTokens,
+			Streamed:         false,
 		}
 		if len(cr.Choices) > 0 {
 			result.Text = cr.Choices[0].Message.Content

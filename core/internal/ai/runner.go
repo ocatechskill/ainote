@@ -62,12 +62,12 @@ type Job struct {
 
 // JobEvent is an event emitted during a job.
 type JobEvent struct {
-	JobID   string `json:"jobId"`
-	Event   string `json:"event"` // "delta", "done", "error"
-	Delta   string `json:"delta,omitempty"`
-	Result  string `json:"result,omitempty"`
-	Error   string `json:"error,omitempty"`
-	Status  JobStatus `json:"status,omitempty"`
+	JobID  string    `json:"jobId"`
+	Event  string    `json:"event"` // "delta", "done", "error"
+	Delta  string    `json:"delta,omitempty"`
+	Result string    `json:"result,omitempty"`
+	Error  string    `json:"error,omitempty"`
+	Status JobStatus `json:"status,omitempty"`
 }
 
 // EmitFunc sends an AI event to the UI via the extension event bus.
@@ -198,12 +198,12 @@ func (r *Runner) Run(action Action, provider, model, text, language string) (str
 		r.setStatus(jobID, JobStatusRunning, "", "")
 
 		req := chat.ChatRequest{
-			Model:     model,
+			Model: model,
 			Messages: []chat.ChatMessage{
 				{Role: "user", Content: prompt},
 			},
-			Stream:    true,
-			MaxTokens: 2000,
+			Stream:      true,
+			MaxTokens:   2000,
 			Temperature: 0.7,
 		}
 
@@ -227,10 +227,10 @@ func (r *Runner) Run(action Action, provider, model, text, language string) (str
 				r.setStatus(jobID, JobStatusCancelled, result, "cancelled")
 				if r.emit != nil {
 					r.emit("ai.error", JobEvent{
-						JobID:   jobID,
-						Event:   "error",
-						Error:   "cancelled",
-						Status:  JobStatusCancelled,
+						JobID:  jobID,
+						Event:  "error",
+						Error:  "cancelled",
+						Status: JobStatusCancelled,
 					})
 				}
 				return
@@ -238,10 +238,10 @@ func (r *Runner) Run(action Action, provider, model, text, language string) (str
 			r.setStatus(jobID, JobStatusError, result, err.Error())
 			if r.emit != nil {
 				r.emit("ai.error", JobEvent{
-					JobID:   jobID,
-					Event:   "error",
-					Error:   err.Error(),
-					Status:  JobStatusError,
+					JobID:  jobID,
+					Event:  "error",
+					Error:  err.Error(),
+					Status: JobStatusError,
 				})
 			}
 			return

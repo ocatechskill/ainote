@@ -28,14 +28,14 @@ type Note struct {
 
 // NoteFilter specifies filtering and pagination for listing notes.
 type NoteFilter struct {
-	Archived  bool
-	Trashed   bool
-	Pinned    *bool // nil = both
-	Search    string
-	Limit     int
-	Offset    int
-	Sort      string // "updated" (default) or "created"
-	SortDesc  bool
+	Archived bool
+	Trashed  bool
+	Pinned   *bool // nil = both
+	Search   string
+	Limit    int
+	Offset   int
+	Sort     string // "updated" (default) or "created"
+	SortDesc bool
 }
 
 // NoteRepository provides CRUD and search operations for notes.

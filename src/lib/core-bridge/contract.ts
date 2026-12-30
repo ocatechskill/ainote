@@ -324,6 +324,89 @@ export interface STTLimitsResponse {
   providers?: STTLimits[];
 }
 
+// ----- TTS & asset types -----
+
+export type TTSFormat = 'mp3' | 'wav' | 'opus' | 'flac' | 'aac' | 'pcm';
+
+export interface TTSSynthesizeInput {
+  provider: string;
+  model: string;
+  voice: string;
+  text: string;
+  format?: TTSFormat;
+  speed?: number;
+}
+
+export interface TTSSynthesizeResult {
+  assetId: string;
+  mimeType: string;
+  ext: string;
+  format: string;
+  bytes: number;
+  sha256: string;
+  cached: boolean;
+}
+
+export interface AssetMeta {
+  id: string;
+  mimeType: string;
+  ext: string;
+  format: string;
+  bytes: number;
+  sha256: string;
+  createdAt: string;
+}
+
+export interface AssetStatInput {
+  assetId: string;
+}
+
+export interface AssetStatResponse {
+  asset: AssetMeta;
+}
+
+export interface AssetReadChunkInput {
+  assetId: string;
+  offset: number;
+  length?: number;
+}
+
+export interface AssetChunk {
+  assetId: string;
+  mimeType: string;
+  /** Base64-encoded chunk bytes. */
+  data: string;
+  offset: number;
+  length: number;
+  nextOffset: number;
+  eof: boolean;
+  totalBytes: number;
+}
+
+export interface AssetReadChunkResponse {
+  chunk: AssetChunk;
+}
+
+export interface AssetExportInput {
+  assetId: string;
+  path: string;
+}
+
+export interface AssetExportResponse {
+  assetId: string;
+  path: string;
+  bytes: number;
+}
+
+export interface AssetDeleteInput {
+  assetId: string;
+}
+
+export interface AssetDeleteResponse {
+  assetId: string;
+  deleted: boolean;
+}
+
 // ----- AI types -----
 
 export interface AIJob {
@@ -447,6 +530,11 @@ export const CORE_METHODS = {
   modelsManualRemove: 'models.manual.remove',
   voicesList: 'voices.list',
   sttLimits: 'stt.limits',
+  ttsSynthesize: 'tts.synthesize',
+  assetsStat: 'assets.stat',
+  assetsReadChunk: 'assets.readChunk',
+  assetsExport: 'assets.export',
+  assetsDelete: 'assets.delete',
   aiRun: 'ai.run',
   aiCancel: 'ai.cancel',
   aiGet: 'ai.get',

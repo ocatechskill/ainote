@@ -59,6 +59,16 @@ func EnsureDir(dir string) error {
 	return nil
 }
 
+// TTSCacheDir holds synthesized speech assets and their metadata. It lives
+// under the per-user local cache directory so it can be cleaned freely.
+func TTSCacheDir() (string, error) {
+	base, err := CacheDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "tts"), nil
+}
+
 // DBPath returns the path to the SQLite application database.
 func DBPath() (string, error) {
 	base, err := DataDir()

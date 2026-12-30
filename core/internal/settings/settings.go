@@ -159,5 +159,3 @@ const Phase = "phase1a"
 func AppStartedAt() string {
 	return time.Now().UTC().Format(time.RFC3339Nano)
 }
-
-

@@ -665,7 +665,7 @@ Re-run onboarding from Settings. No local model download step exists.
   - `STTAdapter.Transcribe(ctx, fileBytes, filename, model, language, prompt?) → text/segments/usage`.
   - Implement: OpenAI multipart (Groq, OpenAI, Custom; fields model/file/language/prompt/response_format), OpenRouter base64 JSON (model, input_audio/base64, language where supported; parse JSON text/segments), Custom multipart.
   - Provider metadata: supported formats, max upload bytes (Groq file limits noted at runtime; treat 413/400 limit errors as `E_FILE_TOO_LARGE`/`E_UNSUPPORTED`), default timeout. Contract tests with httptest mocks; live smoke tests gated by env keys.
-- [ ] **1A-15 — TTS adapters & cache**
+- [x] **1A-15 — TTS adapters & cache** (done: `core/internal/tts` OpenAI-style `/audio/speech` adapter for Groq/OpenRouter/OpenAI/Custom with content-type/size validation, JSON-envelope detection, error mapping + key redaction; content-addressed cache under LocalAppData/tts with atomic writes, 200 MB eviction, startup cleanup, metadata free of URLs/secrets; `tts.synthesize` → assetId and `assets.stat/readChunk/export/delete` handlers; unit tests + env-gated live smoke. Note: Groq PlayAI TTS models were decommissioned, so Groq TTS capability/voices were removed from presets)
   - `TTSAdapter.Synthesize(ctx, text, model, voice, format, speed) → audio bytes + mime/ext`.
   - Implement OpenAI-style `/audio/speech` for Groq, OpenRouter, OpenAI, Custom; handle JSON error vs audio stream; validate content-type/size caps.
   - Cache by hash in LocalAppData; `tts.synthesize` returns assetId; `assets.stat/readChunk/export/delete`; cleanup startup temp; no secret/URL data in cache metadata.

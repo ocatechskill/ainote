@@ -18,18 +18,18 @@ var ErrNotFound = errors.New("provider config not found")
 // stored in the OS keychain, not in SQLite. SQLite only tracks has_key
 // and a key_hint (last 4 chars) for UI display.
 type ProviderConfig struct {
-	ID          string `json:"id"`
-	ProviderID  string `json:"providerId"`
-	BaseURL     string `json:"baseUrl"`
-	ChatModel   *string `json:"chatModel,omitempty"`
-	STTModel    *string `json:"sttModel,omitempty"`
-	TTSModel    *string `json:"ttsModel,omitempty"`
-	TTSVoice    *string `json:"ttsVoice,omitempty"`
-	IsEnabled   bool   `json:"isEnabled"`
-	HasKey      bool   `json:"hasKey"`
-	KeyHint     string `json:"keyHint,omitempty"`
-	CreatedAt   string `json:"createdAt"`
-	UpdatedAt   string `json:"updatedAt"`
+	ID         string  `json:"id"`
+	ProviderID string  `json:"providerId"`
+	BaseURL    string  `json:"baseUrl"`
+	ChatModel  *string `json:"chatModel,omitempty"`
+	STTModel   *string `json:"sttModel,omitempty"`
+	TTSModel   *string `json:"ttsModel,omitempty"`
+	TTSVoice   *string `json:"ttsVoice,omitempty"`
+	IsEnabled  bool    `json:"isEnabled"`
+	HasKey     bool    `json:"hasKey"`
+	KeyHint    string  `json:"keyHint,omitempty"`
+	CreatedAt  string  `json:"createdAt"`
+	UpdatedAt  string  `json:"updatedAt"`
 }
 
 // PresetView is a preset plus whether the user has configured it.
@@ -40,11 +40,11 @@ type PresetView struct {
 
 // TaskRoute is the routing default for a task type.
 type TaskRoute struct {
-	Task       string `json:"task"`
-	ProviderID string `json:"providerId"`
+	Task       string  `json:"task"`
+	ProviderID string  `json:"providerId"`
 	ModelID    *string `json:"modelId,omitempty"`
 	VoiceID    *string `json:"voiceId,omitempty"`
-	UpdatedAt  string `json:"updatedAt,omitempty"`
+	UpdatedAt  string  `json:"updatedAt,omitempty"`
 }
 
 // Service manages provider configs and task routing.
@@ -85,10 +85,18 @@ func (s *Service) List() ([]ProviderConfig, error) {
 		}
 		c.IsEnabled = isEnabled == 1
 		c.HasKey = hasKey == 1
-		if chatModel.Valid { c.ChatModel = &chatModel.String }
-		if sttModel.Valid { c.STTModel = &sttModel.String }
-		if ttsModel.Valid { c.TTSModel = &ttsModel.String }
-		if ttsVoice.Valid { c.TTSVoice = &ttsVoice.String }
+		if chatModel.Valid {
+			c.ChatModel = &chatModel.String
+		}
+		if sttModel.Valid {
+			c.STTModel = &sttModel.String
+		}
+		if ttsModel.Valid {
+			c.TTSModel = &ttsModel.String
+		}
+		if ttsVoice.Valid {
+			c.TTSVoice = &ttsVoice.String
+		}
 		configs = append(configs, c)
 	}
 	return configs, rows.Err()
@@ -113,10 +121,18 @@ func (s *Service) Get(id string) (*ProviderConfig, error) {
 	}
 	c.IsEnabled = isEnabled == 1
 	c.HasKey = hasKey == 1
-	if chatModel.Valid { c.ChatModel = &chatModel.String }
-	if sttModel.Valid { c.STTModel = &sttModel.String }
-	if ttsModel.Valid { c.TTSModel = &ttsModel.String }
-	if ttsVoice.Valid { c.TTSVoice = &ttsVoice.String }
+	if chatModel.Valid {
+		c.ChatModel = &chatModel.String
+	}
+	if sttModel.Valid {
+		c.STTModel = &sttModel.String
+	}
+	if ttsModel.Valid {
+		c.TTSModel = &ttsModel.String
+	}
+	if ttsVoice.Valid {
+		c.TTSVoice = &ttsVoice.String
+	}
 	return &c, nil
 }
 
@@ -177,13 +193,13 @@ func (s *Service) Create(in CreateInput) (*ProviderConfig, error) {
 
 // UpdateInput is the input for updating a provider config.
 type UpdateInput struct {
-	APIKey     *string `json:"apiKey,omitempty"` // if non-nil, replaces key in keychain
-	BaseURL    *string `json:"baseUrl,omitempty"`
-	ChatModel  *string `json:"chatModel,omitempty"`
-	STTModel   *string `json:"sttModel,omitempty"`
-	TTSModel   *string `json:"ttsModel,omitempty"`
-	TTSVoice   *string `json:"ttsVoice,omitempty"`
-	IsEnabled  *bool   `json:"isEnabled,omitempty"`
+	APIKey    *string `json:"apiKey,omitempty"` // if non-nil, replaces key in keychain
+	BaseURL   *string `json:"baseUrl,omitempty"`
+	ChatModel *string `json:"chatModel,omitempty"`
+	STTModel  *string `json:"sttModel,omitempty"`
+	TTSModel  *string `json:"ttsModel,omitempty"`
+	TTSVoice  *string `json:"ttsVoice,omitempty"`
+	IsEnabled *bool   `json:"isEnabled,omitempty"`
 }
 
 // Update updates a provider config. The actual config ID equals the provider ID.
@@ -297,8 +313,12 @@ func (s *Service) ListTaskRoutes() ([]TaskRoute, error) {
 		if err := rows.Scan(&r.Task, &r.ProviderID, &modelID, &voiceID, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
-		if modelID.Valid { r.ModelID = &modelID.String }
-		if voiceID.Valid { r.VoiceID = &voiceID.String }
+		if modelID.Valid {
+			r.ModelID = &modelID.String
+		}
+		if voiceID.Valid {
+			r.VoiceID = &voiceID.String
+		}
 		routes = append(routes, r)
 	}
 	return routes, rows.Err()

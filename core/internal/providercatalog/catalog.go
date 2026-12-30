@@ -15,44 +15,46 @@ const (
 
 // Capability names for what a provider can do.
 const (
-	CapChat    = "chat"
-	CapSTT     = "stt"
-	CapTTS     = "tts"
+	CapChat         = "chat"
+	CapSTT          = "stt"
+	CapTTS          = "tts"
 	CapSTTStreaming = "stt_streaming"
 )
 
 // Preset is a built-in provider preset. All presets are HTTPS-only by default;
 // only localhost/custom presets may use HTTP.
 type Preset struct {
-	ID          string   `json:"id"`          // e.g. "groq", "openrouter", "custom"
-	Name        string   `json:"name"`        // human-readable label
-	Tier        string   `json:"tier"`        // priority, paid, custom
-	BaseURL     string   `json:"baseUrl"`     // default base URL
-	AuthHeader  string   `json:"authHeader"`  // e.g. "Authorization", "x-api-key", "xi-api-key"
-	AuthScheme  string   `json:"authScheme"`  // e.g. "Bearer", "" for x-api-key style
-	Capabilities []string `json:"capabilities"` // chat, stt, tts, stt_streaming
-	ChatModels  []string `json:"chatModels,omitempty"`   // curated defaults (manual override allowed)
-	STTModels   []string `json:"sttModels,omitempty"`
-	TTSModels   []string `json:"ttsModels,omitempty"`
-	TTSVoices   []string `json:"ttsVoices,omitempty"`
-	KeyEnvVars  []string `json:"keyEnvVars,omitempty"`   // env var names for live spikes
+	ID           string   `json:"id"`                   // e.g. "groq", "openrouter", "custom"
+	Name         string   `json:"name"`                 // human-readable label
+	Tier         string   `json:"tier"`                 // priority, paid, custom
+	BaseURL      string   `json:"baseUrl"`              // default base URL
+	AuthHeader   string   `json:"authHeader"`           // e.g. "Authorization", "x-api-key", "xi-api-key"
+	AuthScheme   string   `json:"authScheme"`           // e.g. "Bearer", "" for x-api-key style
+	Capabilities []string `json:"capabilities"`         // chat, stt, tts, stt_streaming
+	ChatModels   []string `json:"chatModels,omitempty"` // curated defaults (manual override allowed)
+	STTModels    []string `json:"sttModels,omitempty"`
+	TTSModels    []string `json:"ttsModels,omitempty"`
+	TTSVoices    []string `json:"ttsVoices,omitempty"`
+	KeyEnvVars   []string `json:"keyEnvVars,omitempty"` // env var names for live spikes
 }
 
 // Presets returns the built-in provider presets.
 func Presets() []Preset {
 	return []Preset{
 		{
-			ID:           "groq",
-			Name:         "Groq",
-			Tier:         TierPriority,
-			BaseURL:      "https://api.groq.com/openai/v1",
-			AuthHeader:   "Authorization",
-			AuthScheme:   "Bearer",
-			Capabilities: []string{CapChat, CapSTT, CapTTS},
+			ID:         "groq",
+			Name:       "Groq",
+			Tier:       TierPriority,
+			BaseURL:    "https://api.groq.com/openai/v1",
+			AuthHeader: "Authorization",
+			AuthScheme: "Bearer",
+			// TTS: Groq decommissioned the PlayAI TTS models; its /models
+			// endpoint listed no TTS models when verified on 2026-12-30. The
+			// TTS adapter still supports the Groq base URL if a model returns,
+			// and manual model/voice IDs are always accepted.
+			Capabilities: []string{CapChat, CapSTT},
 			ChatModels:   []string{"openai/gpt-oss-20b", "qwen/qwen3.8-27b", "openai/gpt-oss-120b"},
 			STTModels:    []string{"whisper-large-v3-turbo", "whisper-large-v3", "whisper-1"},
-			TTSModels:    []string{"playai-tts", "playai-tts-arabic", "playai-tts-multilingual"},
-			TTSVoices:    []string{"Fritz-PlayAI", "Arista-PlayAI", "Deedee-PlayAI"},
 			KeyEnvVars:   []string{"GROQ_API_KEY"},
 		},
 		{
@@ -204,30 +206,30 @@ func ValidateBaseURL(raw string) error {
 func LocalPresets() []Preset {
 	return []Preset{
 		{
-			ID:          "ollama",
-			Name:        "Ollama",
-			Tier:        TierCustom,
-			BaseURL:     "http://localhost:11434/v1",
-			AuthHeader:  "Authorization",
-			AuthScheme:  "Bearer",
+			ID:           "ollama",
+			Name:         "Ollama",
+			Tier:         TierCustom,
+			BaseURL:      "http://localhost:11434/v1",
+			AuthHeader:   "Authorization",
+			AuthScheme:   "Bearer",
 			Capabilities: []string{CapChat},
 		},
 		{
-			ID:          "lmstudio",
-			Name:        "LM Studio",
-			Tier:        TierCustom,
-			BaseURL:     "http://localhost:1234/v1",
-			AuthHeader:  "Authorization",
-			AuthScheme:  "Bearer",
+			ID:           "lmstudio",
+			Name:         "LM Studio",
+			Tier:         TierCustom,
+			BaseURL:      "http://localhost:1234/v1",
+			AuthHeader:   "Authorization",
+			AuthScheme:   "Bearer",
 			Capabilities: []string{CapChat},
 		},
 		{
-			ID:          "llamacpp",
-			Name:        "llama.cpp",
-			Tier:        TierCustom,
-			BaseURL:     "http://localhost:8080/v1",
-			AuthHeader:  "Authorization",
-			AuthScheme:  "Bearer",
+			ID:           "llamacpp",
+			Name:         "llama.cpp",
+			Tier:         TierCustom,
+			BaseURL:      "http://localhost:8080/v1",
+			AuthHeader:   "Authorization",
+			AuthScheme:   "Bearer",
 			Capabilities: []string{CapChat},
 		},
 	}

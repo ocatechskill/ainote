@@ -27,6 +27,7 @@ import (
 	"github.com/ainote/ainote/core/internal/settings"
 	"github.com/ainote/ainote/core/internal/store"
 	"github.com/ainote/ainote/core/internal/stt"
+	"github.com/ainote/ainote/core/internal/tts"
 )
 
 const (
@@ -112,6 +113,12 @@ func run() error {
 
 	sttSvc := stt.NewService(providerCfgSvc)
 	sttSvc.RegisterHandlers(router)
+
+	ttsSvc, err := tts.NewService(providerCfgSvc)
+	if err != nil {
+		return fmt.Errorf("create tts service: %w", err)
+	}
+	ttsSvc.RegisterHandlers(router)
 
 	logging.Info("store opened path=%s", dbPath)
 

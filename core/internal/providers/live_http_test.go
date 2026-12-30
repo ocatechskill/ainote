@@ -24,11 +24,11 @@ func TestRedactSecretRemovesKeys(t *testing.T) {
 
 func TestWordErrorRate(t *testing.T) {
 	cases := []struct {
-		name  string
-		ref   string
-		hyp   string
-		want  float64
-		ok    bool
+		name string
+		ref  string
+		hyp  string
+		want float64
+		ok   bool
 	}{
 		{"exact", "hello world", "hello world", 0, true},
 		{"one substitution", "hello world", "hello earth", 0.5, true},
