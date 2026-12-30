@@ -327,6 +327,52 @@ export interface TaskRoute {
   updatedAt?: string;
 }
 
+// ----- File transcription types -----
+
+export type FileTranscribeJobStatus =
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'error'
+  | 'cancelled';
+
+export interface FileTranscribeJob {
+  id: string;
+  recordingId: string;
+  noteId?: string;
+  status: FileTranscribeJobStatus;
+  providerId?: string;
+  modelId?: string;
+  sourcePath?: string;
+  sourceSize?: number;
+  progress: number;
+  text?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileTranscribeRunInput {
+  sourcePath: string;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  noteId?: string;
+}
+
+export interface FileTranscribeRunOutput {
+  jobId: string;
+}
+
+export interface FileTranscribeJobEvent {
+  jobId: string;
+  event: 'progress' | 'done' | 'error';
+  progress?: number;
+  text?: string;
+  error?: string;
+  status?: FileTranscribeJobStatus;
+}
+
 // ----- Dictation types -----
 
 export type DictationState =

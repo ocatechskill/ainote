@@ -16,6 +16,7 @@ import (
 	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/audio"
 	"github.com/ainote/ainote/core/internal/dictation"
+	"github.com/ainote/ainote/core/internal/filetranscribe"
 	"github.com/ainote/ainote/core/internal/extension"
 	"github.com/ainote/ainote/core/internal/hotkeys"
 	"github.com/ainote/ainote/core/internal/ipc"
@@ -161,6 +162,19 @@ func run() error {
 	// discard decisions. Emits recovery.found at startup.
 	recoverySvc := dictation.NewRecovery(dictationSvc)
 	recoverySvc.RegisterHandlers(router)
+
+	// File transcription: import audio → text as a background job.
+	fileTranscribeSvc := filetranscribe.NewService(
+		store.NewRecordingRepository(db),
+		store.NewTranscriptRepository(db),
+		notesRepo,
+		recordingSvc,
+		sttSvc,
+		providerCfgSvc,
+		recDir,
+		func(event string, payload any) { _ = client.Emit(event, payload) },
+	)
+	fileTranscribeSvc.RegisterHandlers(router)
 
 	hotkeyManager := hotkeys.NewManager(func(action string) {
 		logging.Info("hotkey triggered action=%s", action)

@@ -425,6 +425,37 @@ class MockBridge {
             durationMs: 5000,
           },
         };
+      case CORE_METHODS.transcribeFile:
+        return {
+          ok: true,
+          result: { jobId: 'mock-job-' + Date.now() },
+        };
+      case CORE_METHODS.jobsGet:
+        return {
+          ok: true,
+          result: {
+            job: {
+              id: 'mock-job',
+              recordingId: 'mock-recording',
+              noteId: 'mock-note',
+              status: 'done',
+              providerId: 'groq',
+              modelId: 'whisper-large-v3',
+              sourcePath: '/mock/audio.wav',
+              sourceSize: 1000,
+              progress: 100,
+              text: 'Mock transcribed text from imported audio.',
+              error: undefined,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      case CORE_METHODS.jobsCancel:
+        return {
+          ok: true,
+          result: { jobId: 'mock-job', cancelled: true },
+        };
       case CORE_METHODS.providersSmoke:
         return { ok: true, result: { results: [], checkedAt: new Date().toISOString(), recordingDir: '/mock/AINote/recordings/spikes', logFile: '/mock/AINote/logs/core.log' } };
       default:

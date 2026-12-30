@@ -28,6 +28,9 @@ describe('IPC contract', () => {
     expect(CORE_METHODS.dictationCancel).toBe('dictation.cancel');
     expect(CORE_METHODS.recoveryList).toBe('recovery.list');
     expect(CORE_METHODS.recoveryResolve).toBe('recovery.resolve');
+    expect(CORE_METHODS.transcribeFile).toBe('transcribe.file');
+    expect(CORE_METHODS.jobsGet).toBe('jobs.get');
+    expect(CORE_METHODS.jobsCancel).toBe('jobs.cancel');
     expect(CORE_METHODS.providersSmoke).toBe('providers.smoke');
   });
 
@@ -40,6 +43,9 @@ describe('IPC contract', () => {
     expect(CORE_EVENTS.dictationFinal).toBe('dictation.final');
     expect(CORE_EVENTS.dictationError).toBe('dictation.error');
     expect(CORE_EVENTS.recoveryFound).toBe('recovery.found');
+    expect(CORE_EVENTS.jobProgress).toBe('job.progress');
+    expect(CORE_EVENTS.jobDone).toBe('job.done');
+    expect(CORE_EVENTS.jobError).toBe('job.error');
     expect(CORE_EVENTS.hotkeyTriggered).toBe('hotkey.triggered');
   });
 });

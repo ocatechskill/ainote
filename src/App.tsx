@@ -12,6 +12,7 @@ import { ProvidersManagement } from './components/ProvidersManagement';
 import { AudioCard } from './components/AudioCard';
 import { CoreCard } from './components/CoreCard';
 import { EventLog } from './components/EventLog';
+import { FileTranscribeCard } from './components/FileTranscribeCard';
 import { HotkeysCard } from './components/HotkeysCard';
 import { KeychainCard } from './components/KeychainCard';
 import { ProvidersCard } from './components/ProvidersCard';
@@ -861,6 +862,7 @@ export default function App() {
                 error={keychainError}
                 onRun={() => void runKeychainTest()}
               />
+              <FileTranscribeCard coreOnline={coreOnline} />
               <EventLog entries={logs} onClear={() => setLogs([])} />
             </div>
           </div>

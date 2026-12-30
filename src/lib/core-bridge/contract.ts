@@ -513,6 +513,52 @@ export interface RecoveryResolveOutput {
   durationMs?: number;
 }
 
+// ----- File transcription types -----
+
+export type FileTranscribeJobStatus =
+  | 'pending'
+  | 'running'
+  | 'done'
+  | 'error'
+  | 'cancelled';
+
+export interface FileTranscribeJob {
+  id: string;
+  recordingId: string;
+  noteId?: string;
+  status: FileTranscribeJobStatus;
+  providerId?: string;
+  modelId?: string;
+  sourcePath?: string;
+  sourceSize?: number;
+  progress: number;
+  text?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FileTranscribeRunInput {
+  sourcePath: string;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  noteId?: string;
+}
+
+export interface FileTranscribeRunOutput {
+  jobId: string;
+}
+
+export interface FileTranscribeJobEvent {
+  jobId: string;
+  event: 'progress' | 'done' | 'error';
+  progress?: number;
+  text?: string;
+  error?: string;
+  status?: FileTranscribeJobStatus;
+}
+
 // ----- STT types -----
 
 export interface STTLimits {
@@ -703,6 +749,9 @@ export type CoreEventName =
   | 'dictation.error'
   | 'dictation.partial'
   | 'recovery.found'
+  | 'job.progress'
+  | 'job.done'
+  | 'job.error'
   | 'hotkey.triggered'
   | string;
 
@@ -715,6 +764,9 @@ export type CoreEventMap = {
   'dictation.final': DictationFinalEvent;
   'dictation.error': DictationErrorEvent;
   'recovery.found': { count: number; items: RecoveryItem[] };
+  'job.progress': FileTranscribeJobEvent;
+  'job.done': FileTranscribeJobEvent;
+  'job.error': FileTranscribeJobEvent;
   'hotkey.triggered': HotkeyTriggeredPayload;
 };
 
@@ -752,6 +804,9 @@ export const CORE_METHODS = {
   dictationCancel: 'dictation.cancel',
   recoveryList: 'recovery.list',
   recoveryResolve: 'recovery.resolve',
+  transcribeFile: 'transcribe.file',
+  jobsGet: 'jobs.get',
+  jobsCancel: 'jobs.cancel',
   ttsSynthesize: 'tts.synthesize',
   assetsStat: 'assets.stat',
   assetsReadChunk: 'assets.readChunk',
@@ -785,6 +840,9 @@ export const CORE_EVENTS = {
   dictationFinal: 'dictation.final',
   dictationError: 'dictation.error',
   recoveryFound: 'recovery.found',
+  jobProgress: 'job.progress',
+  jobDone: 'job.done',
+  jobError: 'job.error',
   hotkeyTriggered: 'hotkey.triggered',
 } as const;
 

@@ -87,5 +87,11 @@ export type {
   RecoveryListResponse,
   RecoveryResolveInput,
   RecoveryResolveOutput,
+  // File transcription
+  FileTranscribeJobStatus,
+  FileTranscribeJob,
+  FileTranscribeRunInput,
+  FileTranscribeRunOutput,
+  FileTranscribeJobEvent,
 } from './contract';
 export { CORE_METHODS, CORE_EVENTS, PROTOCOL_VERSION } from './contract';
