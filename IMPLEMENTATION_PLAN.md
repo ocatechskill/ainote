@@ -654,7 +654,7 @@ Re-run onboarding from Settings. No local model download step exists.
   - Provider catalog in Go with presets: Groq, OpenRouter, NVIDIA, OpenAI (paid), Custom OpenAI-compatible (with local presets Ollama `http://localhost:11434/v1`, LM Studio `http://localhost:1234/v1`, llama.cpp `http://localhost:8080/v1`, plus arbitrary URL).
   - CRUD for provider configs; key set/replace/delete; validation of base URL (HTTPS; HTTP localhost only); metadata with hasKey/keyHint; routing get/set; settings for model/voice overrides.
   - Providers UI: grouped cards (Priority, Paid, Custom), add/edit/remove, key field never echoes stored key, test connection button with clear success/error, keychain errors handled, per-task default selectors.
-- [ ] **1A-12 — Models/voices discovery**
+- [x] **1A-12 — Models/voices discovery** (done: modelcatalog package with live provider catalog discovery + TTL cache, models service with models.list/validate/manual.add/remove and voices.list IPC handlers, ModelSelector + VoiceSelector UI with search + custom ID entry, wired into contract.ts and types.ts)
   - `providers.models`: fetch provider lists (OpenAI-compatible `/models`, OpenRouter `/models` + audio catalogs), cache with TTL, provider-specific filtering hints; manual model ID always allowed.
   - `providers.voices` where applicable (Groq/OpenAI TTS voices via curated list; custom manual voice ID; OpenRouter voice catalog if available). UI searchable select with "Custom ID…" option.
 - [ ] **1A-13 — Chat adapters & AI runner**

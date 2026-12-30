@@ -260,6 +260,54 @@ export interface ProviderRouteSetResponse {
   providerId: string;
 }
 
+// ----- Model catalog types -----
+
+export interface Model {
+  id: string;
+  name?: string;
+  capabilities: string[];
+  source: string;
+  contextLen?: number;
+}
+
+export interface ModelsListResponse {
+  models: Model[];
+  provider: string;
+}
+
+export interface ModelsValidateResponse {
+  model: Model;
+  valid: boolean;
+}
+
+export interface ModelsManualAddInput {
+  provider: string;
+  model: string;
+  capabilities?: string[];
+}
+
+export interface ModelsManualAddResponse {
+  provider: string;
+  model: string;
+}
+
+export interface ModelsManualRemoveInput {
+  provider: string;
+  model: string;
+}
+
+export interface ModelsManualRemoveResponse {
+  provider: string;
+  model: string;
+}
+
+// ----- Voice types -----
+
+export interface VoicesListResponse {
+  voices: Model[];
+  provider: string;
+}
+
 export interface NoteExportResult {
   id: string;
   format: string;
@@ -318,6 +366,11 @@ export const CORE_METHODS = {
   providersTest: 'providers.test',
   providersRoutes: 'providers.routes',
   providersRouteSet: 'providers.route.set',
+  modelsList: 'models.list',
+  modelsValidate: 'models.validate',
+  modelsManualAdd: 'models.manual.add',
+  modelsManualRemove: 'models.manual.remove',
+  voicesList: 'voices.list',
   notesList: 'notes.list',
   notesGet: 'notes.get',
   notesCreate: 'notes.create',

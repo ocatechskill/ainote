@@ -19,6 +19,7 @@ import (
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
 	"github.com/ainote/ainote/core/internal/paths"
+	"github.com/ainote/ainote/core/internal/models"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
 	"github.com/ainote/ainote/core/internal/secrets"
@@ -99,6 +100,8 @@ func run() error {
 	settingsSvc := settings.New(db)
 	notesRepo := store.NewNoteRepository(db)
 	providerCfgSvc := providerconfig.New(db)
+	modelsSvc := models.New(db, 10*time.Minute)
+	modelsSvc.RegisterHandlers(router)
 
 	logging.Info("store opened path=%s", dbPath)
 
