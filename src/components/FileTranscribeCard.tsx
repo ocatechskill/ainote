@@ -34,7 +34,16 @@ export function FileTranscribeCard({ coreOnline }: Props) {
       if (jobIdRef.current && payload.jobId !== jobIdRef.current) return;
       if (payload.jobId) jobIdRef.current = payload.jobId;
       setJob((prev) =>
-        prev && prev.id === payload.jobId ? { ...prev, progress: payload.progress ?? prev.progress, status: payload.status ?? prev.status } : prev,
+        prev && prev.id === payload.jobId
+          ? {
+              ...prev,
+              progress: payload.progress ?? prev.progress,
+              status: payload.status ?? prev.status,
+              stage: payload.stage ?? prev.stage,
+              part: payload.part ?? prev.part,
+              totalParts: payload.totalParts ?? prev.totalParts,
+            }
+          : prev,
       );
     });
 
@@ -45,7 +54,17 @@ export function FileTranscribeCard({ coreOnline }: Props) {
       setBusy(false);
       setImporting(false);
       setJob((prev) =>
-        prev && prev.id === payload.jobId ? { ...prev, status: 'done', progress: 100, text: payload.text } : prev,
+        prev && prev.id === payload.jobId
+          ? {
+              ...prev,
+              status: 'done',
+              progress: 100,
+              text: payload.text,
+              stage: undefined,
+              part: undefined,
+              totalParts: undefined,
+            }
+          : prev,
       );
     });
 
@@ -56,7 +75,16 @@ export function FileTranscribeCard({ coreOnline }: Props) {
       setBusy(false);
       setImporting(false);
       setJob((prev) =>
-        prev && prev.id === payload.jobId ? { ...prev, status: 'error', error: payload.error } : prev,
+        prev && prev.id === payload.jobId
+          ? {
+              ...prev,
+              status: 'error',
+              error: payload.error,
+              stage: undefined,
+              part: undefined,
+              totalParts: undefined,
+            }
+          : prev,
       );
       setJobError(payload.error ?? 'Transcription failed.');
     });
@@ -187,6 +215,8 @@ export function FileTranscribeCard({ coreOnline }: Props) {
           </div>
           <div className="job-meta">
             <span>{job.progress}%</span>
+            {job.stage && <span>· {job.stage}</span>}
+            {job.part != null && job.totalParts != null && job.part > 0 && <span>· part {job.part} of {job.totalParts}</span>}
             {job.providerId && <span>· {job.providerId}</span>}
             {job.modelId && <span>· {job.modelId}</span>}
             {job.sourceSize != null && <span>· {formatBytes(job.sourceSize)}</span>}

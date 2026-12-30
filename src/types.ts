@@ -383,6 +383,9 @@ export interface FileTranscribeJob {
   sourcePath?: string;
   sourceSize?: number;
   progress: number;
+  stage?: string;       // e.g. "splitting", "transcribing"
+  part?: number;        // current part when splitting
+  totalParts?: number;  // total parts when splitting
   text?: string;
   error?: string;
   createdAt: string;
@@ -408,6 +411,9 @@ export interface FileTranscribeJobEvent {
   text?: string;
   error?: string;
   status?: FileTranscribeJobStatus;
+  stage?: string;       // e.g. "splitting", "transcribing"
+  part?: number;        // current part when splitting
+  totalParts?: number;  // total parts when splitting
 }
 
 // ----- Dictation types -----

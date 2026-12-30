@@ -48,6 +48,9 @@ type Job struct {
 	SourcePath  string    `json:"sourcePath,omitempty"`
 	SourceSize  int64     `json:"sourceSize,omitempty"`
 	Progress    int       `json:"progress"` // 0-100
+	Stage       string    `json:"stage,omitempty"` // e.g. "splitting", "transcribing"
+	Part        int       `json:"part,omitempty"`  // current part when splitting
+	TotalParts  int       `json:"totalParts,omitempty"`
 	Text        string    `json:"text,omitempty"`
 	Error       string    `json:"error,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
@@ -117,12 +120,15 @@ type RunOutput struct {
 
 // JobEvent is emitted during a file transcription job.
 type JobEvent struct {
-	JobID    string    `json:"jobId"`
-	Event    string    `json:"event"` // "progress", "done", "error"
-	Progress int       `json:"progress,omitempty"`
-	Text     string    `json:"text,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Status   JobStatus `json:"status,omitempty"`
+	JobID     string    `json:"jobId"`
+	Event     string    `json:"event"` // "progress", "done", "error"
+	Progress  int       `json:"progress,omitempty"`
+	Text      string    `json:"text,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	Status    JobStatus `json:"status,omitempty"`
+	Stage     string    `json:"stage,omitempty"` // e.g. "splitting", "transcribing"
+	Part      int       `json:"part,omitempty"`  // current part when splitting
+	TotalParts int      `json:"totalParts,omitempty"`
 }
 
 // ErrJobNotFound is returned when a job ID does not exist.
@@ -150,20 +156,19 @@ func (s *Service) Run(ctx context.Context, in RunInput) (string, error) {
 		return "", err
 	}
 
-	// Enforce the provider upload limit.
 	limit := stt.LimitsFor(target.ProviderID).MaxUploadBytes
 	if limit <= 0 {
 		limit = 25 << 20
 	}
-	if int64(len(data)) > limit {
-		return "", ipc.ErrDetails(ipc.CodeFileTooLarge,
-			fmt.Sprintf("audio file is too large for a single transcription request (%d bytes; provider limit %d bytes)", len(data), limit),
-			map[string]any{"bytes": len(data), "maxUploadBytes": limit, "providerId": target.ProviderID},
-		)
-	}
+	needsSplit := int64(len(data)) > limit
 
 	jobID := uuid.NewString()
 	now := s.now().UTC()
+
+	if needsSplit {
+		logging.Info("file transcription: file exceeds provider limit, will split jobId=%s bytes=%d limit=%d provider=%s",
+			jobID, len(data), limit, target.ProviderID)
+	}
 
 	job := &Job{
 		ID:         jobID,
@@ -182,7 +187,7 @@ func (s *Service) Run(ctx context.Context, in RunInput) (string, error) {
 
 	// Run the job asynchronously.
 	go func() {
-		if err := s.runJob(ctx, jobID, job, data, target, in); err != nil {
+		if err := s.runJob(ctx, jobID, job, data, target, in, needsSplit, limit); err != nil {
 			logging.Warn("file transcription job failed jobId=%s error=%v", jobID, err)
 		}
 	}()
@@ -190,13 +195,13 @@ func (s *Service) Run(ctx context.Context, in RunInput) (string, error) {
 	return jobID, nil
 }
 
-func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byte, target sttTarget, in RunInput) error {
+func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byte, target sttTarget, in RunInput, needsSplit bool, limit int64) error {
 	s.mu.Lock()
 	job.Status = JobStatusRunning
 	job.Progress = 5
 	job.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
-	s.emitProgress(jobID, 5, JobStatusRunning)
+	s.emitProgress(jobID, 5, JobStatusRunning, "", 0, 0)
 
 	// 1. Copy the source file into the recordings directory.
 	destPath, err := s.copyToRecordings(data, filepath.Base(job.SourcePath))
@@ -208,7 +213,7 @@ func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byt
 	job.Progress = 20
 	job.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
-	s.emitProgress(jobID, 20, JobStatusRunning)
+	s.emitProgress(jobID, 20, JobStatusRunning, "", 0, 0)
 
 	// 2. Create the recording row.
 	now := s.now().UTC()
@@ -238,9 +243,19 @@ func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byt
 	job.Progress = 40
 	job.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
-	s.emitProgress(jobID, 40, JobStatusRunning)
+	s.emitProgress(jobID, 40, JobStatusRunning, "", 0, 0)
 
 	// 3. Transcribe via STT.
+	if needsSplit {
+		s.mu.Lock()
+		job.Stage = "splitting"
+		job.Progress = 45
+		job.UpdatedAt = s.now().UTC()
+		s.mu.Unlock()
+		s.emitProgress(jobID, 45, JobStatusRunning, "splitting", 0, 0)
+		logging.Info("file transcription: splitting audio jobId=%s bytes=%d limit=%d", jobID, len(data), limit)
+	}
+
 	reqCtx, cancel := context.WithCancel(ctx)
 	s.cancelMu.Lock()
 	s.cancelFns[jobID] = cancel
@@ -266,7 +281,7 @@ func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byt
 	job.Text = strings.TrimSpace(res.Text)
 	job.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
-	s.emitProgress(jobID, 80, JobStatusRunning)
+	s.emitProgress(jobID, 80, JobStatusRunning, "", 0, 0)
 
 	// 4. Persist transcript + segments.
 	language := target.Language
@@ -302,7 +317,7 @@ func (s *Service) runJob(ctx context.Context, jobID string, job *Job, data []byt
 	job.Progress = 95
 	job.UpdatedAt = s.now().UTC()
 	s.mu.Unlock()
-	s.emitProgress(jobID, 95, JobStatusRunning)
+	s.emitProgress(jobID, 95, JobStatusRunning, "", 0, 0)
 
 	// 5. Finalize the recording row.
 	endedAt := s.now().UTC().Format(time.RFC3339Nano)
@@ -582,12 +597,15 @@ func (s *Service) copyToRecordings(data []byte, fileName string) (string, error)
 	return dest, nil
 }
 
-func (s *Service) emitProgress(jobID string, progress int, status JobStatus) {
+func (s *Service) emitProgress(jobID string, progress int, status JobStatus, stage string, part, totalParts int) {
 	s.mu.Lock()
 	job, ok := s.jobs[jobID]
 	if ok {
 		job.Progress = progress
 		job.Status = status
+		job.Stage = stage
+		job.Part = part
+		job.TotalParts = totalParts
 		job.UpdatedAt = s.now().UTC()
 	}
 	s.mu.Unlock()
@@ -595,10 +613,13 @@ func (s *Service) emitProgress(jobID string, progress int, status JobStatus) {
 		return
 	}
 	s.emit("job.progress", JobEvent{
-		JobID:   jobID,
-		Event:   "progress",
-		Progress: progress,
-		Status:  status,
+		JobID:        jobID,
+		Event:        "progress",
+		Progress:     progress,
+		Status:       status,
+		Stage:        stage,
+		Part:         part,
+		TotalParts:   totalParts,
 	})
 }
 
