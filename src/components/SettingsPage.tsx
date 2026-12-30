@@ -227,7 +227,7 @@ export function SettingsPage({ coreOnline, onClose }: SettingsPageProps) {
             />
           )}
           {tab === 'providers' && <ProvidersSettings />}
-          {tab === 'privacy' && <SettingsPrivacy />}
+          {tab === 'privacy' && <SettingsPrivacy coreOnline={coreOnline} />}
           {tab === 'about' && <SettingsAbout />}
         </div>
       </div>
@@ -426,7 +426,27 @@ function ProvidersSettings() {
 /* Privacy settings                                                   */
 /* ------------------------------------------------------------------ */
 
-function SettingsPrivacy() {
+function SettingsPrivacy({ coreOnline }: { coreOnline: boolean }) {
+  const [cacheClearing, setCacheClearing] = useState(false);
+  const [cacheCleared, setCacheCleared] = useState(false);
+
+  const clearTTSCache = useCallback(async () => {
+    setCacheClearing(true);
+    setCacheCleared(false);
+    try {
+      await request<{ cleared: boolean }>('tts.cache.clear', undefined, {
+        timeoutMs: 10_000,
+      });
+      setCacheCleared(true);
+    } catch (err) {
+      const ce = err as CoreError;
+      // eslint-disable-next-line no-console
+      console.warn('tts.cache.clear failed:', ce?.message ?? err);
+    } finally {
+      setCacheClearing(false);
+    }
+  }, []);
+
   return (
     <div className="settings-section">
       <h2>Privacy</h2>
@@ -455,6 +475,27 @@ function SettingsPrivacy() {
           credential patterns (API keys, bearer tokens, authorization
           headers) are redacted automatically.
         </p>
+      </div>
+      <div className="settings-field">
+        <h3>TTS cache</h3>
+        <p className="settings-body">
+          Synthesized speech audio is cached locally under
+          %LOCALAPPDATA%\AINote\tts\ to avoid re-synthesizing the same text.
+          The cache is capped at 200 MB with LRU eviction.
+        </p>
+        <button
+          type="button"
+          className="btn danger"
+          onClick={clearTTSCache}
+          disabled={cacheClearing || !coreOnline}
+        >
+          {cacheClearing ? 'Clearing…' : 'Clear TTS cache'}
+        </button>
+        {cacheCleared && (
+          <span className="muted small" style={{ marginLeft: '8px' }}>
+            Cache cleared.
+          </span>
+        )}
       </div>
     </div>
   );
