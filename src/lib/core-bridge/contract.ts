@@ -836,6 +836,7 @@ export const CORE_METHODS = {
   jobsCancel: 'jobs.cancel',
   ttsSynthesize: 'tts.synthesize',
   ttsCancel: 'tts.cancel',
+  ttsCacheClear: 'tts.cache.clear',
   assetsStat: 'assets.stat',
   assetsReadChunk: 'assets.readChunk',
   assetsExport: 'assets.export',

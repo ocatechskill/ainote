@@ -33,6 +33,7 @@ describe('IPC contract', () => {
     expect(CORE_METHODS.jobsCancel).toBe('jobs.cancel');
     expect(CORE_METHODS.ttsSynthesize).toBe('tts.synthesize');
     expect(CORE_METHODS.ttsCancel).toBe('tts.cancel');
+    expect(CORE_METHODS.ttsCacheClear).toBe('tts.cache.clear');
     expect(CORE_METHODS.providersSmoke).toBe('providers.smoke');
   });
 

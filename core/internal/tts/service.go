@@ -320,6 +320,16 @@ func (s *Service) RegisterHandlers(router *ipc.Router) {
 		}
 		return map[string]any{"provider": p.Provider, "voices": voices}, nil
 	})
+
+	router.Handle("tts.cache.clear", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		if s.cache == nil {
+			return nil, ipc.Err(ipc.CodeInternal, "TTS cache is unavailable")
+		}
+		if err := s.cache.ClearAll(); err != nil {
+			return nil, asIPCError(err)
+		}
+		return map[string]any{"cleared": true}, nil
+	})
 }
 
 func asIPCError(err error) *ipc.Error {

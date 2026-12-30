@@ -297,6 +297,24 @@ func (c *Cache) Delete(id string) error {
 	return nil
 }
 
+// ClearAll removes all cached assets and their metadata.
+func (c *Cache) ClearAll() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	entries, err := os.ReadDir(c.dir)
+	if err != nil {
+		return fmt.Errorf("read tts cache dir: %w", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || strings.Contains(e.Name(), ".tmp-") {
+			continue
+		}
+		_ = os.Remove(filepath.Join(c.dir, e.Name()))
+	}
+	return nil
+}
+
 // Cleanup removes leftover temp files, orphaned metadata/asset files, and
 // evicts the oldest assets until the cache fits under its size cap.
 func (c *Cache) Cleanup() error {
