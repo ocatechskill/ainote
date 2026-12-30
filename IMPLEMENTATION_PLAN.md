@@ -695,8 +695,13 @@ Re-run onboarding from Settings. No local model download step exists.
   - New icons: PlayIcon, PauseIcon, DownloadIcon, CopyIcon, VolumeIcon.
   - Contract: `ttsCancel` method + `TTSCancelInput/Output` types; mock bridge handlers.
   - Mark 1A-21 complete in IMPLEMENTATION_PLAN.md.
-- [ ] **1A-22 — AI UI**
-  - Action toolbar/quick actions; scope indicator (selection vs whole note); result panel with streaming text, cancel, apply actions (replace selection, insert at cursor, append, copy, discard) and Undo compatibility; provider/model label; error UX; tests for applying text with a non-empty selection and with empty note.
+- [x] **1A-22 — AI UI** (done: enhanced `src/components/AIActionBar.tsx` with scope selector, streaming via ai.delta/done/error events, result panel with replace/insert/append/copy/discard apply modes; `AIResultPreview` subcomponent; scope indicator (selection/whole note); undo-compatible apply via onResult callback; error UX; tests for apply modes).
+  - AIActionBar: scope selector (Selection vs Whole note), real-time streaming via ai.delta/ai.done/ai.error events instead of polling, result panel with 5 apply actions (replace, insert at cursor, append, copy, discard), cancel support, provider/model selection, translate language field.
+  - AIResultPreview: scoped result display with scope badge, apply action buttons, discard button.
+  - Contract: ai.delta/ai.done/ai.error events added to CoreEventName/CoreEventMap; mock bridge handlers for ai.run/ai.cancel/ai.get/ai.list/ai.templates; contract test updates.
+  - CSS: ai-scope-selector, ai-scope-btn, ai-scope-indicator, ai-result-panel, ai-result-header, ai-result-text, ai-result-actions, ai-scope-badge styles.
+  - Tests: AIActionBar.test.tsx (10 tests) covering render, scope selector, disabled state, error event handling, apply modes (replace/append/insert/copy), discard behavior.
+  - Mark 1A-22 complete in IMPLEMENTATION_PLAN.md.
 - [ ] **1A-23 — Onboarding (priority providers)**
   - 4-step flow from Section 6.3 using 1A providers; skip allowed; provider setup validation; first dictation test (5 s) gated by configured STT; settings links from empty states; re-run from Settings.
 - [ ] **1A-24 — Security, redaction, and settings polish**

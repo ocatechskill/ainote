@@ -48,6 +48,9 @@ describe('IPC contract', () => {
     expect(CORE_EVENTS.jobProgress).toBe('job.progress');
     expect(CORE_EVENTS.jobDone).toBe('job.done');
     expect(CORE_EVENTS.jobError).toBe('job.error');
+    expect(CORE_EVENTS.aiDelta).toBe('ai.delta');
+    expect(CORE_EVENTS.aiDone).toBe('ai.done');
+    expect(CORE_EVENTS.aiError).toBe('ai.error');
     expect(CORE_EVENTS.hotkeyTriggered).toBe('hotkey.triggered');
   });
 });

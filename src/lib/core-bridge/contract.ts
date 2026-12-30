@@ -761,6 +761,9 @@ export type CoreEventName =
   | 'job.progress'
   | 'job.done'
   | 'job.error'
+  | 'ai.delta'
+  | 'ai.done'
+  | 'ai.error'
   | 'hotkey.triggered'
   | string;
 
@@ -776,6 +779,9 @@ export type CoreEventMap = {
   'job.progress': FileTranscribeJobEvent;
   'job.done': FileTranscribeJobEvent;
   'job.error': FileTranscribeJobEvent;
+  'ai.delta': AIJobEvent;
+  'ai.done': AIJobEvent;
+  'ai.error': AIJobEvent;
   'hotkey.triggered': HotkeyTriggeredPayload;
 };
 
@@ -853,6 +859,9 @@ export const CORE_EVENTS = {
   jobProgress: 'job.progress',
   jobDone: 'job.done',
   jobError: 'job.error',
+  aiDelta: 'ai.delta',
+  aiDone: 'ai.done',
+  aiError: 'ai.error',
   hotkeyTriggered: 'hotkey.triggered',
 } as const;
 

@@ -1,62 +1,183 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { request, CORE_METHODS, type AIJob, type AIListResponse, type AITemplatesResponse, type AIRunResponse, type AIPromptTemplate } from '../lib/core-bridge';
+
+import {
+  bridge,
+  request,
+  CORE_METHODS,
+  type AIJobEvent,
+  type AIRunResponse,
+  type AITemplatesResponse,
+  type AIPromptTemplate,
+} from '../lib/core-bridge';
 import type { AIAction } from '../types';
 import { ModelSelector } from '../lib/editor/ModelSelector';
 
+export type AIScope = 'selection' | 'note';
+
 export interface AIActionBarProps {
-  /** The note content to act upon. */
+  /** The note content to act upon (whole note text). */
   text: string;
+  /** The currently selected text (empty when nothing selected). */
+  selectedText?: string;
   /** Callback when AI returns a result - applied to the note. */
-  onResult: (result: string) => void;
+  onResult: (result: string, scope: AIScope, mode: AIApplyMode) => void;
   /** Whether the AI bar is disabled (e.g., no provider configured). */
   disabled?: boolean;
+}
+
+export type AIApplyMode = 'replace' | 'insert' | 'append' | 'copy' | 'discard';
+
+export interface AIResultPreviewProps {
+  result: string;
+  scope: AIScope;
+  onApply: (mode: AIApplyMode) => void;
+  onDiscard: () => void;
+}
+
+/**
+ * AIResultPreview shows the streaming/final AI result with apply options.
+ */
+function AIResultPreview({ result, scope, onApply, onDiscard }: AIResultPreviewProps) {
+  return (
+    <div className="ai-result-panel">
+      <div className="ai-result-header">
+        <span className="ai-result-label">AI result</span>
+        <span className={`ai-scope-badge scope-${scope}`}>{scope === 'selection' ? 'Selection' : 'Whole note'}</span>
+      </div>
+      <div className="ai-result-text">{result}</div>
+      <div className="ai-result-actions">
+        <button
+          type="button"
+          className="ai-btn ai-btn--primary"
+          onClick={() => onApply('replace')}
+          title="Replace selected text or note content"
+        >
+          Replace
+        </button>
+        <button
+          type="button"
+          className="ai-btn ai-btn--ghost"
+          onClick={() => onApply('insert')}
+          title="Insert at cursor position"
+        >
+          Insert at cursor
+        </button>
+        <button
+          type="button"
+          className="ai-btn ai-btn--ghost"
+          onClick={() => onApply('append')}
+          title="Append to end of note"
+        >
+          Append
+        </button>
+        <button
+          type="button"
+          className="ai-btn ai-btn--ghost"
+          onClick={() => onApply('copy')}
+          title="Copy result to clipboard"
+        >
+          Copy
+        </button>
+        <button
+          type="button"
+          className="ai-btn ai-btn--danger"
+          onClick={onDiscard}
+          title="Discard result"
+        >
+          Discard
+        </button>
+      </div>
+    </div>
+  );
 }
 
 /**
  * AIActionBar provides quick AI actions (polish, summarize, action items,
  * continue, translate) on note content. It uses the Go core's ai.run IPC
- * handler with streaming deltas shown in real time.
+ * handler with streaming deltas shown in real time via ai.delta events.
+ *
+ * Features:
+ * - Scope selector: apply to selection or whole note
+ * - Real-time streaming via ai.delta / ai.done / ai.error events
+ * - Result panel with replace / insert / append / copy / discard actions
+ * - Undo-compatible apply via onResult callback
  */
-export function AIActionBar({ text, onResult, disabled = false }: AIActionBarProps) {
+export function AIActionBar({
+  text,
+  selectedText = '',
+  onResult,
+  disabled = false,
+}: AIActionBarProps) {
   const [action, setAction] = useState<AIAction>('polish');
   const [provider, setProvider] = useState<string>('');
   const [model, setModel] = useState<string>('');
   const [language, setLanguage] = useState<string>('');
+  const [scope, setScope] = useState<AIScope>('note');
   const [running, setRunning] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [streamedText, setStreamedText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [templates, setTemplates] = useState<AIPromptTemplate[]>([]);
-  const [jobs, setJobs] = useState<AIJob[]>([]);
   const abortedRef = useRef(false);
+  const currentJobIdRef = useRef<string | null>(null);
 
-  // Load templates and jobs on mount.
+  const scopeLabel = scope === 'selection' ? 'Selection' : 'Whole note';
+  const inputText = scope === 'selection' && selectedText ? selectedText : text;
+
+  // ------------------------------------------------------------------
+  // Load templates on mount.
+  // ------------------------------------------------------------------
+
   useEffect(() => {
     void request<AITemplatesResponse>('ai.templates', undefined, { timeoutMs: 10_000 }).then((res) => {
       setTemplates(res.templates);
     }).catch(() => {
       // Templates are optional; fall back to built-ins.
     });
-    void request<AIListResponse>('ai.list', undefined, { timeoutMs: 10_000 }).then((res) => {
-      setJobs(res.jobs);
-    }).catch(() => {});
   }, []);
 
-  // Subscribe to AI events from the core.
+  // ------------------------------------------------------------------
+  // Subscribe to AI streaming events from the core.
+  // ------------------------------------------------------------------
+
   useEffect(() => {
-    // Events arrive via the core event bus; we poll ai.list as a fallback.
-    const interval = setInterval(() => {
-      request<AIListResponse>('ai.list', undefined, { timeoutMs: 10_000 }).then((res) => {
-        setJobs(res.jobs);
-        // Check for a newly completed job.
-        const latest = res.jobs.find((j) => j.status === 'done' || j.status === 'error');
-        if (latest && latest.result) {
-          onResult(latest.result);
-        }
-      }).catch(() => {});
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [onResult]);
+    const offDelta = bridge.on('ai.delta', (evt) => {
+      const payload = evt.payload as AIJobEvent;
+      if (currentJobIdRef.current && payload.jobId !== currentJobIdRef.current) return;
+      setStreamedText((prev) => prev + (payload.delta ?? ''));
+      setStreaming(true);
+    });
+
+    const offDone = bridge.on('ai.done', (evt) => {
+      const payload = evt.payload as AIJobEvent;
+      if (currentJobIdRef.current && payload.jobId !== currentJobIdRef.current) return;
+      setStreaming(false);
+      setRunning(false);
+      currentJobIdRef.current = null;
+      if (payload.result) {
+        setStreamedText(payload.result);
+      }
+    });
+
+    const offError = bridge.on('ai.error', (evt) => {
+      const payload = evt.payload as AIJobEvent;
+      if (currentJobIdRef.current && payload.jobId !== currentJobIdRef.current) return;
+      setStreaming(false);
+      setRunning(false);
+      currentJobIdRef.current = null;
+      setError(payload.error ?? 'AI run failed');
+    });
+
+    return () => {
+      offDelta();
+      offDone();
+      offError();
+    };
+  }, []);
+
+  // ------------------------------------------------------------------
+  // Handlers
+  // ------------------------------------------------------------------
 
   const handleActionChange = useCallback((next: AIAction) => {
     setAction(next);
@@ -78,8 +199,13 @@ export function AIActionBar({ text, onResult, disabled = false }: AIActionBarPro
     setLanguage(next);
   }, []);
 
+  const handleScopeChange = useCallback((next: AIScope) => {
+    setScope(next);
+    setError(null);
+  }, []);
+
   const handleRun = useCallback(async () => {
-    if (!provider || !model || !text) return;
+    if (!provider || !model || !inputText) return;
     setRunning(true);
     setStreaming(true);
     setStreamedText('');
@@ -93,42 +219,53 @@ export function AIActionBar({ text, onResult, disabled = false }: AIActionBarPro
           action,
           provider,
           model,
-          text,
+          text: inputText,
           ...(language ? { language } : {}),
         },
         { timeoutMs: 30_000 }
       );
-      void res;
-      // The actual result arrives via events; we poll for completion.
+      currentJobIdRef.current = res.jobId;
+      // The actual result arrives via ai.delta/ai.done events.
     } catch (err) {
       const ce = err as { code?: string; message?: string };
       setError(ce?.message ?? 'AI run failed');
       setRunning(false);
       setStreaming(false);
+      currentJobIdRef.current = null;
     }
-  }, [action, provider, model, text, language]);
+  }, [action, provider, model, inputText, language]);
 
   const handleCancel = useCallback(() => {
     abortedRef.current = true;
-    // Find the most recent running job and cancel it.
-    const runningJob = jobs.find((j) => j.status === 'running');
-    if (runningJob) {
-      request('ai.cancel', { jobId: runningJob.id }, { timeoutMs: 10_000 }).catch(() => {});
+    const jobId = currentJobIdRef.current;
+    if (jobId) {
+      request('ai.cancel', { jobId }, { timeoutMs: 10_000 }).catch(() => {});
+      currentJobIdRef.current = null;
     }
     setRunning(false);
     setStreaming(false);
-  }, [jobs]);
+  }, []);
 
-  const handleApply = useCallback((result: string) => {
-    onResult(result);
-    setRunning(false);
+  const handleApply = useCallback((mode: AIApplyMode) => {
+    if (!streamedText) return;
+    onResult(streamedText, scope, mode);
     setStreaming(false);
     setStreamedText('');
-  }, [onResult]);
+    setRunning(false);
+    currentJobIdRef.current = null;
+  }, [streamedText, scope, onResult]);
+
+  const handleDiscard = useCallback(() => {
+    setStreaming(false);
+    setStreamedText('');
+    setRunning(false);
+    currentJobIdRef.current = null;
+  }, []);
 
   const isTranslate = action === 'translate';
+  const disabledState = disabled || running || !provider || !model || !inputText;
 
-  const disabledState = disabled || running || !provider || !model;
+  const hasResult = streamedText.length > 0;
 
   return (
     <div className="ai-action-bar">
@@ -137,6 +274,31 @@ export function AIActionBar({ text, onResult, disabled = false }: AIActionBarPro
         {error && (
           <span className="ai-action-error">{error}</span>
         )}
+      </div>
+
+      {/* Scope selector */}
+      <div className="ai-scope-selector">
+        <label className="ai-label">Apply to</label>
+        <button
+          type="button"
+          className={`ai-scope-btn ${scope === 'selection' ? 'is-active' : ''}`}
+          onClick={() => handleScopeChange('selection')}
+          disabled={disabledState || !selectedText}
+          title={selectedText ? 'Apply to selected text' : 'No text selected'}
+        >
+          Selection
+        </button>
+        <button
+          type="button"
+          className={`ai-scope-btn ${scope === 'note' ? 'is-active' : ''}`}
+          onClick={() => handleScopeChange('note')}
+          title="Apply to whole note"
+        >
+          Whole note
+        </button>
+        <span className={`ai-scope-indicator scope-${scope}`}>
+          {scopeLabel}{scope === 'selection' && !selectedText ? ' (none selected)' : ''}
+        </span>
       </div>
 
       <div className="ai-action-grid">
@@ -197,7 +359,7 @@ export function AIActionBar({ text, onResult, disabled = false }: AIActionBarPro
       <div className="ai-action-actions">
         <button
           type="button"
-          className="ai-btn ai-btn--primary"
+          className={`ai-btn ai-btn--primary ${hasResult ? 'has-result' : ''}`}
           onClick={handleRun}
           disabled={disabledState}
         >
@@ -215,21 +377,13 @@ export function AIActionBar({ text, onResult, disabled = false }: AIActionBarPro
         )}
       </div>
 
-      {streamedText && (
-        <div className="ai-action-preview">
-          <div className="ai-preview-header">
-            <span>Streaming result</span>
-            <button
-              type="button"
-              className="ai-btn ai-btn--small ai-btn--primary"
-              onClick={() => handleApply(streamedText)}
-              disabled={disabledState}
-            >
-              Apply
-            </button>
-          </div>
-          <div className="ai-preview-text">{streamedText}</div>
-        </div>
+      {hasResult && (
+        <AIResultPreview
+          result={streamedText}
+          scope={scope}
+          onApply={handleApply}
+          onDiscard={handleDiscard}
+        />
       )}
     </div>
   );

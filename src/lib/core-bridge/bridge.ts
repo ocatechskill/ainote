@@ -473,6 +473,45 @@ class MockBridge {
         };
       case CORE_METHODS.providersSmoke:
         return { ok: true, result: { results: [], checkedAt: new Date().toISOString(), recordingDir: '/mock/AINote/recordings/spikes', logFile: '/mock/AINote/logs/core.log' } };
+      case CORE_METHODS.aiRun:
+        return {
+          ok: true,
+          result: { jobId: 'mock-ai-job-' + Date.now() },
+        };
+      case CORE_METHODS.aiCancel:
+        return { ok: true, result: { jobId: 'mock-ai-job', cancelled: true } };
+      case CORE_METHODS.aiGet:
+        return {
+          ok: true,
+          result: {
+            job: {
+              id: 'mock-ai-job',
+              action: 'polish',
+              status: 'done',
+              prompt: 'Polish this text',
+              result: 'Mock AI result text.',
+              provider: 'groq',
+              model: 'llama-3.1-8b-instant',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+          },
+        };
+      case CORE_METHODS.aiList:
+        return { ok: true, result: { jobs: [] } };
+      case CORE_METHODS.aiTemplates:
+        return {
+          ok: true,
+          result: {
+            templates: [
+              { id: 'polish', name: 'Polish', text: 'Polish the following text: {{TEXT}}', vars: ['TEXT'] },
+              { id: 'summarize', name: 'Summarize', text: 'Summarize the following text: {{TEXT}}', vars: ['TEXT'] },
+              { id: 'action_items', name: 'Action Items', text: 'Extract action items from: {{TEXT}}', vars: ['TEXT'] },
+              { id: 'continue', name: 'Continue Writing', text: 'Continue writing from: {{TEXT}}', vars: ['TEXT'] },
+              { id: 'translate', name: 'Translate', text: 'Translate the following text to {{LANGUAGE}}: {{TEXT}}', vars: ['TEXT', 'LANGUAGE'] },
+            ],
+          },
+        };
       default:
         return { ok: false, error: { code: 'E_NOT_FOUND', message: `Unknown method: ${method}` } };
     }
