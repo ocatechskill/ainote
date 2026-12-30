@@ -61,6 +61,22 @@ type Adapter interface {
 	ProviderID() string
 }
 
+// VoiceLister is an optional interface that TTS adapters may implement to
+// enumerate available voices. Adapters that don't implement it simply don't
+// offer voice discovery through the voices.list IPC method.
+type VoiceLister interface {
+	Voices(ctx context.Context) ([]Voice, error)
+}
+
+// Voice describes a single synthesizable voice.
+type Voice struct {
+	ID       string `json:"id"`
+	Name     string `json:"name,omitempty"`
+	Gender   string `json:"gender,omitempty"`
+	Age      string `json:"age,omitempty"`
+	Language string `json:"language,omitempty"`
+}
+
 // ErrorInfo is the structured detail attached to TTS IPC errors.
 type ErrorInfo struct {
 	Code    string `json:"code"`

@@ -447,6 +447,10 @@ func TestNewTTSAdapter(t *testing.T) {
 	if impl.ProviderID() != "elevenlabs" {
 		t.Errorf("providerID = %q", impl.ProviderID())
 	}
+	// Verify elevenlabs adapter implements VoiceLister.
+	if _, ok := a.(VoiceLister); !ok {
+		t.Errorf("elevenlabs adapter does not implement VoiceLister")
+	}
 	if _, err := NewAdapter("custom", providerconfig.ProviderConfig{ProviderID: "custom"}, nil); err == nil || ipcCode(t, err) != ipc.CodeBadRequest {
 		t.Errorf("custom without base URL: %v", err)
 	}
@@ -463,5 +467,80 @@ func TestNewTTSAdapter(t *testing.T) {
 	}
 	if gadapter.ProviderID() != "groq" {
 		t.Errorf("providerID = %q", gadapter.ProviderID())
+	}
+}
+
+func TestElevenLabsVoices(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/voices" {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+		}
+		if r.Header.Get("xi-api-key") != "sk-elevenlabs-secret-5678" {
+			t.Errorf("unexpected xi-api-key: %q", r.Header.Get("xi-api-key"))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"voices": [
+				{"voice_id": "21m00Tcm4TlvDq8ikWAM", "name": "Rachel", "category": "premade"},
+				{"voice_id": "EXAVITQu4vr4xnSDxMaL", "name": "Bella", "category": "premade"}
+			]
+		}`))
+	}))
+	defer srv.Close()
+
+	adapter := &ElevenLabsAdapter{
+		providerID: "elevenlabs",
+		baseURL:    srv.URL,
+		apiKey:     "sk-elevenlabs-secret-5678",
+		client:     &http.Client{},
+	}
+	var adapterIf Adapter = adapter
+	vl, ok := adapterIf.(VoiceLister)
+	if !ok {
+		t.Fatal("adapter does not implement VoiceLister")
+	}
+	voices, err := vl.Voices(context.Background())
+	if err != nil {
+		t.Fatalf("Voices: %v", err)
+	}
+	if len(voices) != 2 {
+		t.Errorf("expected 2 voices, got %d: %+v", len(voices), voices)
+	}
+	if voices[0].ID != "21m00Tcm4TlvDq8ikWAM" || voices[0].Name != "Rachel" {
+		t.Errorf("voice[0] = %+v", voices[0])
+	}
+	if voices[1].ID != "EXAVITQu4vr4xnSDxMaL" || voices[1].Name != "Bella" {
+		t.Errorf("voice[1] = %+v", voices[1])
+	}
+}
+
+func TestElevenLabsVoicesAuthError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"error":{"message":"Incorrect API key sk-elevenlabs-secret-5678"}}`))
+	}))
+	defer srv.Close()
+
+	adapter := &ElevenLabsAdapter{
+		providerID: "elevenlabs",
+		baseURL:    srv.URL,
+		apiKey:     "sk-elevenlabs-secret-5678",
+		client:     &http.Client{},
+	}
+	var adapterIf Adapter = adapter
+	vl, ok := adapterIf.(VoiceLister)
+	if !ok {
+		t.Fatal("adapter does not implement VoiceLister")
+	}
+	_, err := vl.Voices(context.Background())
+	if err == nil {
+		t.Fatal("expected error for auth failure")
+	}
+	if ipcCode(t, err) != ipc.CodeProviderUnavailable {
+		t.Errorf("code = %s (%v)", ipcCode(t, err), err)
+	}
+	if strings.Contains(err.Error(), "sk-elevenlabs-secret-5678") {
+		t.Errorf("API key leaked into error: %v", err)
 	}
 }

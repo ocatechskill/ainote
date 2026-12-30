@@ -292,6 +292,34 @@ func (s *Service) RegisterHandlers(router *ipc.Router) {
 		}
 		return map[string]any{"assetId": p.AssetID, "deleted": true}, nil
 	})
+
+	router.Handle("voices.list", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Provider string `json:"provider"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid voices.list parameters")
+		}
+		if strings.TrimSpace(p.Provider) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "provider is required")
+		}
+		adapter, err := s.adapterFor(p.Provider)
+		if err != nil {
+			return nil, asIPCError(err)
+		}
+		vl, ok := adapter.(VoiceLister)
+		if !ok {
+			return map[string]any{"provider": p.Provider, "voices": []Voice{}}, nil
+		}
+		voices, err := vl.Voices(ctx)
+		if err != nil {
+			return nil, asIPCError(err)
+		}
+		if voices == nil {
+			voices = []Voice{}
+		}
+		return map[string]any{"provider": p.Provider, "voices": voices}, nil
+	})
 }
 
 func asIPCError(err error) *ipc.Error {

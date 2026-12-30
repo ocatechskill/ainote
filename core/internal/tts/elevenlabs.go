@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ainote/ainote/core/internal/ipc"
+	"github.com/ainote/ainote/core/internal/logging"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 )
 
@@ -56,6 +57,64 @@ func NewElevenLabsAdapter(providerID string, cfg providerconfig.ProviderConfig, 
 
 // ProviderID returns the provider id.
 func (a *ElevenLabsAdapter) ProviderID() string { return a.providerID }
+
+// Voices returns the list of available ElevenLabs voices via GET /v1/voices.
+func (a *ElevenLabsAdapter) Voices(ctx context.Context) ([]Voice, error) {
+	urlStr := a.baseURL + "/v1/voices"
+
+	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	httpReq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, urlStr, nil)
+	if err != nil {
+		return nil, fmt.Errorf("create voices request: %w", err)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("xi-api-key", a.apiKey)
+	httpReq.Header.Set("User-Agent", "AINote-TTS/0.1")
+
+	resp, err := a.client.Do(httpReq)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, ipc.Err(ipc.CodeBadRequest, "voices request cancelled")
+		}
+		return nil, fmt.Errorf("voices request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+		return nil, a.mapError(resp.StatusCode, bodyBytes, resp.Header.Get("Content-Type"))
+	}
+
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("read voices response: %w", err)
+	}
+
+	var envelope struct {
+		Voices []struct {
+			VoiceID  string `json:"voice_id"`
+			Name     string `json:"name"`
+			Category string `json:"category,omitempty"`
+		} `json:"voices"`
+	}
+	if err := json.Unmarshal(bodyBytes, &envelope); err != nil {
+		return nil, fmt.Errorf("parse voices response: %w", err)
+	}
+
+	voices := make([]Voice, 0, len(envelope.Voices))
+	for _, v := range envelope.Voices {
+		voices = append(voices, Voice{
+			ID:       v.VoiceID,
+			Name:     v.Name,
+			Gender:   "",
+			Age:      "",
+			Language: "",
+		})
+	}
+	return voices, nil
+}
 
 // Synthesize calls ElevenLabs TTS API and returns audio bytes.
 func (a *ElevenLabsAdapter) Synthesize(ctx context.Context, req Request) (Result, error) {
@@ -137,6 +196,7 @@ func (a *ElevenLabsAdapter) Synthesize(ctx context.Context, req Request) (Result
 // mapError normalizes an ElevenLabs HTTP error into an *ipc.Error.
 func (a *ElevenLabsAdapter) mapError(status int, body []byte, contentType string) error {
 	msg := extractElevenLabsError(body, contentType)
+	msg = a.redact(msg)
 	switch status {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return ipc.ErrDetails(ipc.CodeProviderUnavailable, msg, ErrorInfo{
@@ -186,4 +246,13 @@ func extractElevenLabsError(body []byte, contentType string) string {
 		return envelope.Error.Message
 	}
 	return strings.TrimSpace(string(trimmed))
+}
+
+// redact removes the configured API key from s.
+func (a *ElevenLabsAdapter) redact(s string) string {
+	if a.apiKey != "" && len(a.apiKey) >= 4 {
+		s = strings.ReplaceAll(s, a.apiKey, "[REDACTED]")
+	}
+	s = logging.Redact(s)
+	return s
 }
