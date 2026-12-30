@@ -661,7 +661,7 @@ Re-run onboarding from Settings. No local model download step exists.
   - Generic `OpenAIChatAdapter`: SSE streaming parsing (multi-line data, comments, `[DONE]`, reasoning fields ignored safely, usage capture); non-stream fallback; timeouts; context cancellation; error mapping (`401/403 → E_AUTH`, `429 → E_RATE_LIMIT`, etc.).
   - Wire for Groq, OpenRouter, NVIDIA, OpenAI, Custom. No Anthropic yet (1B).
   - `ai.run`: prompts for polish/summarize/action items/continue/translate; job lifecycle; emits `ai.delta`/`ai.done`/`ai.error`; `ai.cancel`; tests with mock SSE servers per provider.
-- [ ] **1A-14 — STT adapters (batch/chunked)**
+- [x] **1A-14 — STT adapters (batch/chunked)** (done: `core/internal/stt` with OpenAI-compatible multipart adapter for Groq/OpenAI/Custom and OpenRouter base64 JSON adapter, `stt.limits` IPC handler, provider metadata (formats, 25 MB preflight cap, 90 s timeout), error mapping 401/403→E_AUTH, 429→E_RATE_LIMIT, 413/400-size→E_FILE_TOO_LARGE, 400/415→E_UNSUPPORTED with key redaction; httptest contract tests + env-gated `TestLiveSTT` passed against Groq)
   - `STTAdapter.Transcribe(ctx, fileBytes, filename, model, language, prompt?) → text/segments/usage`.
   - Implement: OpenAI multipart (Groq, OpenAI, Custom; fields model/file/language/prompt/response_format), OpenRouter base64 JSON (model, input_audio/base64, language where supported; parse JSON text/segments), Custom multipart.
   - Provider metadata: supported formats, max upload bytes (Groq file limits noted at runtime; treat 413/400 limit errors as `E_FILE_TOO_LARGE`/`E_UNSUPPORTED`), default timeout. Contract tests with httptest mocks; live smoke tests gated by env keys.

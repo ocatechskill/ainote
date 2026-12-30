@@ -24,6 +24,8 @@ export type {
   ModelsManualRemoveInput,
   ModelsManualRemoveResponse,
   VoicesListResponse,
+  STTLimits,
+  STTLimitsResponse,
   AIJob,
   AIJobEvent,
   AIRunInput,

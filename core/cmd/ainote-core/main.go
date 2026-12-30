@@ -13,19 +13,20 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/audio"
 	"github.com/ainote/ainote/core/internal/extension"
 	"github.com/ainote/ainote/core/internal/hotkeys"
 	"github.com/ainote/ainote/core/internal/ipc"
 	"github.com/ainote/ainote/core/internal/logging"
-	"github.com/ainote/ainote/core/internal/paths"
-	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/models"
+	"github.com/ainote/ainote/core/internal/paths"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
 	"github.com/ainote/ainote/core/internal/secrets"
 	"github.com/ainote/ainote/core/internal/settings"
 	"github.com/ainote/ainote/core/internal/store"
+	"github.com/ainote/ainote/core/internal/stt"
 )
 
 const (
@@ -108,6 +109,9 @@ func run() error {
 		_ = client.Emit(event, payload)
 	}, modelsSvc, providerCfgSvc)
 	aiSvc.RegisterHandlers(router)
+
+	sttSvc := stt.NewService(providerCfgSvc)
+	sttSvc.RegisterHandlers(router)
 
 	logging.Info("store opened path=%s", dbPath)
 
@@ -373,14 +377,14 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 
 	router.Handle("notes.list", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		var p struct {
-			Archived  *bool  `json:"archived"`
-			Trashed   *bool  `json:"trashed"`
-			Pinned    *bool  `json:"pinned"`
-			Search    string `json:"search"`
-			Limit     int    `json:"limit"`
-			Offset    int    `json:"offset"`
-			Sort      string `json:"sort"`
-			SortDesc  *bool  `json:"sortDesc"`
+			Archived *bool  `json:"archived"`
+			Trashed  *bool  `json:"trashed"`
+			Pinned   *bool  `json:"pinned"`
+			Search   string `json:"search"`
+			Limit    int    `json:"limit"`
+			Offset   int    `json:"offset"`
+			Sort     string `json:"sort"`
+			SortDesc *bool  `json:"sortDesc"`
 		}
 		if len(params) > 0 && string(params) != "null" {
 			if err := json.Unmarshal(params, &p); err != nil {
@@ -388,14 +392,14 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 			}
 		}
 		filter := store.NoteFilter{
-			Archived:  p.Archived != nil && *p.Archived,
-			Trashed:   p.Trashed != nil && *p.Trashed,
-			Pinned:    p.Pinned,
-			Search:    p.Search,
-			Limit:     p.Limit,
-			Offset:    p.Offset,
-			Sort:      p.Sort,
-			SortDesc:  p.SortDesc != nil && *p.SortDesc,
+			Archived: p.Archived != nil && *p.Archived,
+			Trashed:  p.Trashed != nil && *p.Trashed,
+			Pinned:   p.Pinned,
+			Search:   p.Search,
+			Limit:    p.Limit,
+			Offset:   p.Offset,
+			Sort:     p.Sort,
+			SortDesc: p.SortDesc != nil && *p.SortDesc,
 		}
 		if filter.Sort == "" {
 			filter.Sort = "updated"

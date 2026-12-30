@@ -308,6 +308,22 @@ export interface VoicesListResponse {
   provider: string;
 }
 
+// ----- STT types -----
+
+export interface STTLimits {
+  providerId: string;
+  transport: string;
+  supportedFormats: string[];
+  maxUploadBytes: number;
+  defaultTimeoutMs: number;
+  note?: string;
+}
+
+export interface STTLimitsResponse {
+  limits?: STTLimits;
+  providers?: STTLimits[];
+}
+
 // ----- AI types -----
 
 export interface AIJob {
@@ -430,6 +446,7 @@ export const CORE_METHODS = {
   modelsManualAdd: 'models.manual.add',
   modelsManualRemove: 'models.manual.remove',
   voicesList: 'voices.list',
+  sttLimits: 'stt.limits',
   aiRun: 'ai.run',
   aiCancel: 'ai.cancel',
   aiGet: 'ai.get',

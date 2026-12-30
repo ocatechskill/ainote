@@ -64,4 +64,5 @@ const (
 	CodeProviderUnavailable = "E_PROVIDER_UNAVAILABLE"
 	CodeTimeout             = "E_TIMEOUT"
 	CodeInternal            = "E_INTERNAL"
+	CodeFileTooLarge        = "E_FILE_TOO_LARGE"
 )
