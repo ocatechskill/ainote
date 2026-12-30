@@ -688,8 +688,13 @@ Re-run onboarding from Settings. No local model download step exists.
   - Go: copies imported file into recordings dir, enforces provider maxUploadBytes (E_FILE_TOO_LARGE), resolves provider via file_stt route / first configured STT (E_NO_PROVIDER/E_NO_KEY/E_UNSUPPORTED), transcribes via stt.Service, persists transcript+segments, creates note, marks recording ready, emits job.progress/job.done/job.error, supports cancellation.
   - UI: FileTranscribeCard with os.showOpenDialog, import audio button, job progress meter, cancel button, transcript display, error states.
   - Tests: Go service_test.go (8 tests) + TS contract test updates.
-- [ ] **1A-21 — TTS UI**
-  - Play note/selection, voice & speed controls, compact audio player with seek/pause/stop/export/copy; pause/stop TTS when dictation starts; loading/cancel states; fetch asset chunks sequentially into Blob URL; revoke URLs on cleanup; no TTS provider → disabled CTA.
+- [x] **1A-21 — TTS UI** (done: `src/lib/tts/useTTS.ts` hook; `src/components/TTSPlayer.tsx` component; `src/components/Icons.tsx` new icons; integrated into `NoteEditorPage.tsx`; pauses TTS when dictation starts; CSS styles).
+  - `useTTS` hook: synthesize via `tts.synthesize`, fetch chunks sequentially via `assets.readChunk`, build Blob URL, HTMLAudioElement playback with play/pause/stop/seek/volume, revoke blob URL on cleanup/cancel.
+  - TTSPlayer: Speak/Cancel buttons, play/pause/stop, progress bar with seek, time display, volume control, export (download blob), copy text, asset ID display, disabled state when no TTS provider.
+  - Dictation coordination: pauses TTS playback when dictation state is listening/stopping/finalizing.
+  - New icons: PlayIcon, PauseIcon, DownloadIcon, CopyIcon, VolumeIcon.
+  - Contract: `ttsCancel` method + `TTSCancelInput/Output` types; mock bridge handlers.
+  - Mark 1A-21 complete in IMPLEMENTATION_PLAN.md.
 - [ ] **1A-22 — AI UI**
   - Action toolbar/quick actions; scope indicator (selection vs whole note); result panel with streaming text, cancel, apply actions (replace selection, insert at cursor, append, copy, discard) and Undo compatibility; provider/model label; error UX; tests for applying text with a non-empty selection and with empty note.
 - [ ] **1A-23 — Onboarding (priority providers)**

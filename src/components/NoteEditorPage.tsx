@@ -3,6 +3,7 @@ import { useNotesStore } from '../stores/notesStore';
 import { NoteEditor } from '../lib/editor/NoteEditor';
 import { useAutoSave } from '../lib/editor/useAutoSave';
 import { AIActionBar } from './AIActionBar';
+import { TTSPlayer } from './TTSPlayer';
 import type { DictationState, DictationFinalEvent, DictationErrorEvent } from '../types';
 import { bridge } from '../lib/core-bridge';
 
@@ -28,6 +29,7 @@ export function NoteEditorPage() {
   const [partialText, setPartialText] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dictationState, setDictationState] = useState<DictationState | null>(null);
+  const ttsRef = useRef<{ pause: () => void; stop: () => void } | null>(null);
   const mountedRef = useRef(false);
   const editorRef = useRef<any>(null);
 
@@ -107,7 +109,12 @@ export function NoteEditorPage() {
 
     const offState = bridge.on('dictation.state', (evt) => {
       const payload = evt.payload as { state: string };
-      setDictationState(payload.state as DictationState);
+      const state = payload.state as DictationState;
+      setDictationState(state);
+      // Pause TTS when dictation starts listening/stopping/finalizing.
+      if (state === 'listening' || state === 'stopping' || state === 'finalizing') {
+        ttsRef.current?.pause();
+      }
     });
 
     const offError = bridge.on('dictation.error', (evt) => {
@@ -186,6 +193,13 @@ export function NoteEditorPage() {
           setContentJson({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: result }] }] });
         }}
         disabled={!!activeNoteError || !activeNote}
+      />
+
+      <TTSPlayer
+        text={plainText}
+        ref={ttsRef}
+        disabled={!!activeNoteError || !activeNote || plainText.trim() === ''}
+        autoPlay={false}
       />
 
       <NoteEditor

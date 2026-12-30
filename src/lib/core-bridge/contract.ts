@@ -598,6 +598,15 @@ export interface TTSSynthesizeResult {
   cached: boolean;
 }
 
+export interface TTSCancelInput {
+  assetId: string;
+}
+
+export interface TTSCancelOutput {
+  assetId: string;
+  cancelled: boolean;
+}
+
 export interface AssetMeta {
   id: string;
   mimeType: string;
@@ -808,6 +817,7 @@ export const CORE_METHODS = {
   jobsGet: 'jobs.get',
   jobsCancel: 'jobs.cancel',
   ttsSynthesize: 'tts.synthesize',
+  ttsCancel: 'tts.cancel',
   assetsStat: 'assets.stat',
   assetsReadChunk: 'assets.readChunk',
   assetsExport: 'assets.export',

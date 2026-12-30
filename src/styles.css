@@ -2743,3 +2743,145 @@ kbd {
   font-style: italic;
   opacity: 0.6;
 }
+
+/* ------------------------------------------------------------------ */
+/* TTS player                                                         */
+/* ------------------------------------------------------------------ */
+
+.tts-player {
+  margin-top: 10px;
+}
+
+.tts-player.is-loading {
+  opacity: 0.85;
+}
+
+.empty-state {
+  padding: 16px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.tts-controls {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+
+.tts-playback {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.playback-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.progress {
+  flex: 1 1 auto;
+  min-width: 120px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.progress input[type='range'] {
+  flex: 1 1 auto;
+  height: 6px;
+}
+
+.time {
+  flex: 0 0 auto;
+  min-width: 70px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.volume {
+  flex: 0 0 auto;
+  min-width: 90px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.volume input[type='range'] {
+  width: 70px;
+  height: 6px;
+}
+
+.playback-actions {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+
+.asset-info {
+  margin-top: 6px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.asset-id {
+  font-size: 9px;
+  color: var(--accent);
+}
+
+.btn.is-loading {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.chip-warn {
+  color: #4c2d06;
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+}
+
+/* Range input styling */
+input[type='range'] {
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.1);
+  border: none;
+  outline: none;
+}
+
+input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.ghost {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.ghost:hover {
+  background: rgba(255, 255, 255, 0.1);
+}

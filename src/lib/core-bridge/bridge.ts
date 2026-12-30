@@ -430,6 +430,21 @@ class MockBridge {
           ok: true,
           result: { jobId: 'mock-job-' + Date.now() },
         };
+      case CORE_METHODS.ttsSynthesize:
+        return {
+          ok: true,
+          result: {
+            assetId: 'mock-asset-' + Date.now(),
+            mimeType: 'audio/mpeg',
+            ext: 'mp3',
+            format: 'mp3',
+            bytes: 1000,
+            sha256: 'mock-sha256',
+            cached: false,
+          },
+        };
+      case CORE_METHODS.ttsCancel:
+        return { ok: true, result: { assetId: 'mock-asset', cancelled: true } };
       case CORE_METHODS.jobsGet:
         return {
           ok: true,

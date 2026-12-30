@@ -29,6 +29,8 @@ export type {
   TTSFormat,
   TTSSynthesizeInput,
   TTSSynthesizeResult,
+  TTSCancelInput,
+  TTSCancelOutput,
   AssetMeta,
   AssetStatInput,
   AssetStatResponse,
