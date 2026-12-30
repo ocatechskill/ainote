@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { app, computer, os, window as neuWindow } from '@neutralinojs/lib';
 
 import { onCoreEventNotification, request, type CoreEvent } from './core';
+import { WindowController } from './lib/window-controller';
+import { bridge } from './lib/core-bridge';
 import { AudioCard } from './components/AudioCard';
 import { CoreCard } from './components/CoreCard';
 import { EventLog } from './components/EventLog';
@@ -19,8 +21,7 @@ import {
   rmsToPercent,
   sleep,
 } from './lib/format';
-import { MODE_LABELS, MODE_SIZES, type WindowMode } from './modes';
-import { setWindowClientSize } from './lib/windowSize';
+import type { WindowMode } from './modes';
 import type {
   AppInfo,
   AudioLevel,
@@ -47,14 +48,6 @@ type CoreState = 'connecting' | 'online' | 'offline';
 type TriggerSource = 'ui' | 'hotkey' | 'tray';
 
 export default function App() {
-  const [mode, setMode] = useState<WindowMode>('note');
-  const modeRef = useRef<WindowMode>('note');
-  const [solid, setSolid] = useState(false);
-  const [pinned, setPinned] = useState(false);
-  const pinnedRef = useRef(false);
-  const [trayState, setTrayState] = useState<'idle' | 'ok' | 'error'>('idle');
-  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
-
   const [coreState, setCoreState] = useState<CoreState>('connecting');
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [pingMs, setPingMs] = useState<number | null>(null);
@@ -91,9 +84,17 @@ export default function App() {
   const hotkeyAnchorRef = useRef<number | null>(null);
   const coreEventRef = useRef<(evt: CoreEvent) => void>(() => {});
 
-  // ---------------------------------------------------------------------------
+  // Window controller handles mode, pinning, sizing, and settings persistence.
+  const windowCtrlRef = useRef<WindowController | null>(null);
+  const [mode, setMode] = useState<WindowMode>('note');
+  const [pinned, setPinned] = useState(false);
+  const [trayState, setTrayState] = useState<'idle' | 'ok' | 'error'>('idle');
+  const [displays, setDisplays] = useState<DisplayInfo[]>([]);
+  const [solid, setSolid] = useState(false);
+
+  // ------------------------------------------------------------------
   // Logging and window controls
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
 
   const pushLog = useCallback((kind: LogKind, text: string) => {
     const entry: LogEntry = {
@@ -149,17 +150,15 @@ export default function App() {
   );
 
   const togglePin = useCallback(async () => {
-    const next = !pinnedRef.current;
-    pinnedRef.current = next;
-    setPinned(next);
+    if (!windowCtrlRef.current) return;
     try {
-      await neuWindow.setAlwaysOnTop(next);
+      const next = await windowCtrlRef.current.togglePin();
+      setPinned(next);
       pushLog('info', `Always-on-top ${next ? 'enabled' : 'disabled'}.`);
     } catch (err) {
       pushLog('error', `Could not change always-on-top: ${errorText(err)}`);
     }
-    await applyTray(next, false);
-  }, [applyTray, pushLog]);
+  }, [pushLog]);
 
   const quitApp = useCallback(async () => {
     pushLog('info', 'Quit requested from the tray. Exiting AINote and stopping the Go core.');
@@ -172,35 +171,10 @@ export default function App() {
 
   const applyMode = useCallback(
     async (next: WindowMode) => {
-      if (next === modeRef.current) return;
-      const prev = modeRef.current;
-      const size = MODE_SIZES[next];
-      modeRef.current = next;
-      setMode(next);
+      if (!windowCtrlRef.current) return;
       try {
-        await setWindowClientSize(size.width, size.height);
-        if (prev === 'pill') {
-          // Re-center when expanding from the pill so the whole panel lands on screen.
-          await neuWindow.center();
-          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}), re-centered.`);
-          return;
-        }
-        const [pos, displayList] = await Promise.all([
-          neuWindow.getPosition(),
-          computer.getDisplays().catch(() => [] as DisplayInfo[]),
-        ]);
-        const x = pos.x ?? 0;
-        const y = pos.y ?? 0;
-        const maxW = displayList.reduce((acc, d) => Math.max(acc, d.resolution.width), size.width);
-        const maxH = displayList.reduce((acc, d) => Math.max(acc, d.resolution.height), size.height);
-        const nx = Math.max(0, Math.min(x, maxW - size.width));
-        const ny = Math.max(0, Math.min(y, maxH - size.height));
-        if (nx !== x || ny !== y) {
-          await neuWindow.move(nx, ny);
-          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}), clamped to ${nx},${ny}.`);
-        } else {
-          pushLog('info', `Window mode: ${MODE_LABELS[next]} (${size.width}×${size.height}) at ${x},${y}.`);
-        }
+        await windowCtrlRef.current.setMode(next);
+        setMode(next);
       } catch (err) {
         pushLog('error', `Window resize failed: ${errorText(err)}`);
       }
@@ -219,9 +193,9 @@ export default function App() {
     }
   }, [pushLog]);
 
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
   // Core requests
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
 
   const refreshDevices = useCallback(async () => {
     setDevicesLoading(true);
@@ -424,9 +398,9 @@ export default function App() {
     }
   }, [pushLog]);
 
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
   // Effects
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
 
   // Latest core-event handler without re-subscribing on every render.
   coreEventRef.current = (evt: CoreEvent) => {
@@ -489,12 +463,22 @@ export default function App() {
     return off;
   }, []);
 
-  // Bootstrap: tray icon, displays, and Go core handshake.
+  // Bootstrap: window controller, tray icon, displays, and Go core handshake.
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
-      await applyTray(false, true);
+      // Initialize window controller and restore persisted mode/pin.
+      const ctrl = new WindowController(bridge);
+      windowCtrlRef.current = ctrl;
+      const [savedMode, savedPinned] = await Promise.all([ctrl.loadMode(), ctrl.loadPinned()]);
+      if (!cancelled) {
+        setMode(savedMode);
+        setPinned(savedPinned);
+        await ctrl.clampToDisplay();
+      }
+
+      await applyTray(savedPinned, true);
 
       try {
         const list = await computer.getDisplays();
@@ -614,9 +598,9 @@ export default function App() {
     };
   }, [pushLog, quitApp, showWindow, toggleDictation, togglePin]);
 
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
   // Render
-  // ---------------------------------------------------------------------------
+  // ------------------------------------------------------------------
 
   const coreOnline = coreState === 'online';
   const isPill = mode === 'pill';
@@ -634,7 +618,7 @@ export default function App() {
           {!isPill ? (
             <div className="brand-text">
               <span className="brand-name">AINote</span>
-              <span className="brand-tag">Phase 0 · Feasibility spikes</span>
+              <span className="brand-tag">Phase 1A · Core Beta</span>
             </div>
           ) : null}
         </div>
@@ -769,7 +753,7 @@ export default function App() {
             </div>
           </div>
           <footer className="footer">
-            Local-first · NeutralinoJS 6.11 · React 19 · Go core {info?.coreVersion ?? '0.1.0-phase0'}
+            Local-first · NeutralinoJS 6.11 · React 19 · Go core {info?.coreVersion ?? '0.1.0-phase1a'}
           </footer>
         </main>
       ) : null}

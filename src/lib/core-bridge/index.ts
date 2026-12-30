@@ -1,11 +1,15 @@
-export { CoreBridge, bridge, type CoreBridgeOptions, DEFAULT_OPTIONS } from './bridge';
+export {
+  CoreBridge,
+  bridge,
+  type CoreBridgeOptions,
+  type CoreEventListener,
+  DEFAULT_OPTIONS,
+} from './bridge';
 export type {
   CoreError,
   CoreEvent,
-  CoreEventListener,
   CoreEventMap,
   CoreMethod,
-  CoreMethod as CoreMethodType,
   DeviceInfo,
   IPCError,
   IPCEvent,

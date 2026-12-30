@@ -67,7 +67,9 @@ describe('CoreBridge API shape', () => {
 
   it('mock ping resolves with pong', async () => {
     bridge.init();
-    const res = await bridge.request('app.ping', undefined, { timeoutMs: 5_000 });
+    const res = await bridge.request<{ pong: boolean; coreVersion: string }>('app.ping', undefined, {
+      timeoutMs: 5_000,
+    });
     expect(res.pong).toBe(true);
     expect(res.coreVersion).toBe('0.1.0-mock');
   });

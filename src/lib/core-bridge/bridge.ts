@@ -1,13 +1,11 @@
 import { extensions, init } from '@neutralinojs/lib';
 
 import {
-  CORE_EVENTS,
   CORE_METHODS,
   CoreError,
   CoreEvent,
   CoreEventMap,
   CoreMethod,
-  IPCError,
   IPCEvent,
   IPCResponse,
   PROTOCOL_VERSION,
@@ -58,16 +56,14 @@ export class CoreBridge {
     reject: (err: CoreError) => void;
     timer: number;
   }>();
-  private readonly eventListeners = new Set<CoreEventListener>();
+  private readonly eventListeners = new Set<(evt: { event: string; payload: unknown }) => void>();
   private initialized = false;
   private connected = false;
-  private reconnectAttempts = 0;
-  private reconnectTimer: number | null = null;
   private readonly mockBridge: MockBridge | null;
   private readonly boundHandleResponse = (event: Event) => this.handleResponse(event);
   private readonly boundHandleCoreEvent = (event: Event) => this.handleCoreEvent(event);
 
-  constructor(opts: CoreBridgeOptions) {
+  constructor(opts?: CoreBridgeOptions) {
     this.opts = { ...DEFAULT_OPTIONS, ...opts };
     this.mockBridge = this.opts.mock ? new MockBridge() : null;
   }
@@ -89,17 +85,15 @@ export class CoreBridge {
 
     window.addEventListener('core.response', this.boundHandleResponse);
     window.addEventListener('core.event', this.boundHandleCoreEvent);
-    init().catch((err) => {
+    try {
+      init();
+    } catch (err: unknown) {
       console.error('[core-bridge] Neutralino init failed:', err);
-    });
+    }
   }
 
   /** Close all pending requests and disconnect. */
   destroy(): void {
-    if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
     this.pending.forEach((entry, id) => {
       window.clearTimeout(entry.timer);
       entry.reject({
@@ -140,7 +134,7 @@ export class CoreBridge {
       return this.mockBridge!.request<T>(method, params, timeoutMs);
     }
 
-    const id = crypto.randomUUID?.() ?? `req-${Date.now().toString(36)}`;
+    const id = (crypto as { randomUUID?: () => string }).randomUUID?.() ?? `req-${Date.now().toString(36)}`;
     const envelope = params === undefined ? { v: PROTOCOL_VERSION, id, method } : { v: PROTOCOL_VERSION, id, method, params };
 
     return new Promise<T>((resolve, reject) => {
@@ -175,10 +169,10 @@ export class CoreBridge {
    * Typed: listener receives the event name and the correctly-typed payload.
    */
   on<T extends CoreEvent>(event: T, listener: CoreEventListener<T>): () => void {
-    const wrapped = ((evt: { event: CoreEvent; payload: unknown }) => {
+    const wrapped = (evt: { event: string; payload: unknown }) => {
       if (evt.event !== event) return;
       listener(evt as { event: T; payload: CoreEventMap[T] });
-    }) as CoreEventListener;
+    };
 
     this.eventListeners.add(wrapped);
     return () => {
@@ -187,7 +181,7 @@ export class CoreBridge {
   }
 
   /** Subscribe to any core event. */
-  onAny(listener: CoreEventListener): () => void {
+  onAny(listener: (evt: { event: string; payload: unknown }) => void): () => void {
     this.eventListeners.add(listener);
     return () => {
       this.eventListeners.delete(listener);
@@ -198,7 +192,7 @@ export class CoreBridge {
     const listeners = Array.from(this.eventListeners);
     for (const listener of listeners) {
       try {
-        listener(evt as CoreEventListener);
+        listener(evt);
       } catch (err) {
         console.error('[core-bridge] event listener failed:', err);
       }
@@ -228,19 +222,6 @@ export class CoreBridge {
     const detail = (event as CustomEvent<IPCEvent>).detail;
     if (!detail || typeof detail.event !== 'string') return;
     this.dispatchEvent(detail);
-  }
-
-  private scheduleReconnect(): void {
-    if (this.reconnectAttempts >= this.opts.maxReconnectAttempts) {
-      this.connected = false;
-      return;
-    }
-    const delay = this.opts.reconnectBaseDelayMs * Math.pow(2, this.reconnectAttempts);
-    this.reconnectAttempts += 1;
-    this.reconnectTimer = window.setTimeout(() => {
-      this.reconnectTimer = null;
-      this.init();
-    }, delay);
   }
 }
 
@@ -358,7 +339,7 @@ class MockBridge {
     }
   }
 
-  private handleMockRequest(method: string, params?: unknown): { ok: boolean; result?: unknown; error?: CoreError } {
+  private handleMockRequest(method: string, _params?: unknown): { ok: boolean; result?: unknown; error?: CoreError } {
     switch (method) {
       case CORE_METHODS.ping:
         return { ok: true, result: { pong: true, coreVersion: '0.1.0-mock', protocol: 1, pid: -1, at: new Date().toISOString() } };
@@ -385,6 +366,4 @@ class MockBridge {
 // Singleton instance for convenience. UI code can import `bridge` directly or
 // construct its own CoreBridge with custom options.
 export const bridge = new CoreBridge();
-
-export type { CoreBridgeOptions };
 export { DEFAULT_OPTIONS };
