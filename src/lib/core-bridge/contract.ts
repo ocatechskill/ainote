@@ -368,6 +368,151 @@ export interface VoicesListResponse {
   provider: string;
 }
 
+// ----- Dictation types -----
+
+export type DictationState =
+  | 'idle'
+  | 'starting'
+  | 'listening'
+  | 'stopping'
+  | 'finalizing'
+  | 'error';
+
+export interface DictationStartInput {
+  noteId?: string;
+  anchorId?: string;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  deviceId?: string;
+}
+
+export interface DictationStartOutput {
+  sessionId: string;
+  recordingId: string;
+  noteId?: string;
+  anchorId?: string;
+  providerId: string;
+  modelId: string;
+  language?: string;
+  mode: string;
+  transcriptId: string;
+  state: string;
+  startedAt: string;
+}
+
+export interface DictationSessionInput {
+  sessionId?: string;
+}
+
+export interface DictationStopOutput {
+  sessionId: string;
+  recordingId: string;
+  transcriptId?: string;
+  state: string;
+  text: string;
+  segments: number;
+  failedChunks: number;
+  error?: string;
+  code?: string;
+  audioPreserved: boolean;
+  cancelled?: boolean;
+  durationMs: number;
+  wavPath?: string;
+}
+
+export interface DictationStateEvent {
+  sessionId: string;
+  state: string;
+  mode: string;
+  providerId?: string;
+  modelId?: string;
+}
+
+export interface DictationFinalEvent {
+  sessionId: string;
+  noteId?: string;
+  anchorId?: string;
+  chunkIndex: number;
+  text: string;
+  startMs: number;
+  endMs: number;
+  segmentId: string;
+}
+
+export interface DictationErrorEvent {
+  sessionId: string;
+  recordingId: string;
+  error: string;
+  code?: string;
+  audioPreserved: boolean;
+  failedChunks?: number;
+  providerId?: string;
+  modelId?: string;
+}
+
+export interface DictationStatusOutput {
+  active: boolean;
+  sessionId?: string;
+  state: string;
+  mode?: string;
+  providerId?: string;
+  modelId?: string;
+  startedAt?: string;
+}
+
+// ----- Recovery types -----
+
+export type RecoveryAction = 'recover' | 'discard';
+
+export interface RecoveryItem {
+  recordingId: string;
+  noteId?: string;
+  kind: string;
+  filePath: string;
+  status: string;
+  createdAt: string;
+  endedAt?: string;
+  durationMs: number;
+  bytes: number;
+  dataBytes?: number;
+  valid: boolean;
+  canRecover: boolean;
+  needsRepair?: boolean;
+  error?: string;
+}
+
+export interface RecoveryListResponse {
+  items: RecoveryItem[];
+}
+
+export interface RecoveryResolveInput {
+  recordingId: string;
+  action: RecoveryAction;
+  noteId?: string;
+  newNote?: boolean;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+}
+
+export interface RecoveryResolveOutput {
+  recordingId: string;
+  action: string;
+  recovered?: boolean;
+  discarded?: boolean;
+  noteId?: string;
+  createdNote?: boolean;
+  transcriptId?: string;
+  segmentCount?: number;
+  text?: string;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  wavRepaired?: boolean;
+  durationMs?: number;
+}
+
 // ----- STT types -----
 
 export interface STTLimits {
@@ -553,6 +698,11 @@ export type CoreEventName =
   | 'audio.level'
   | 'audio.record.done'
   | 'audio.record.error'
+  | 'dictation.state'
+  | 'dictation.final'
+  | 'dictation.error'
+  | 'dictation.partial'
+  | 'recovery.found'
   | 'hotkey.triggered'
   | string;
 
@@ -561,6 +711,10 @@ export type CoreEventMap = {
   'audio.level': AudioLevel;
   'audio.record.done': AudioSummary;
   'audio.record.error': AudioRecordErrorPayload;
+  'dictation.state': DictationStateEvent;
+  'dictation.final': DictationFinalEvent;
+  'dictation.error': DictationErrorEvent;
+  'recovery.found': { count: number; items: RecoveryItem[] };
   'hotkey.triggered': HotkeyTriggeredPayload;
 };
 
@@ -593,6 +747,11 @@ export const CORE_METHODS = {
   modelsManualRemove: 'models.manual.remove',
   voicesList: 'voices.list',
   sttLimits: 'stt.limits',
+  dictationStart: 'dictation.start',
+  dictationStop: 'dictation.stop',
+  dictationCancel: 'dictation.cancel',
+  recoveryList: 'recovery.list',
+  recoveryResolve: 'recovery.resolve',
   ttsSynthesize: 'tts.synthesize',
   assetsStat: 'assets.stat',
   assetsReadChunk: 'assets.readChunk',
@@ -622,6 +781,10 @@ export const CORE_EVENTS = {
   audioLevel: 'audio.level',
   audioRecordDone: 'audio.record.done',
   audioRecordError: 'audio.record.error',
+  dictationState: 'dictation.state',
+  dictationFinal: 'dictation.final',
+  dictationError: 'dictation.error',
+  recoveryFound: 'recovery.found',
   hotkeyTriggered: 'hotkey.triggered',
 } as const;
 

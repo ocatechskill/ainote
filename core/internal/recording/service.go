@@ -41,6 +41,14 @@ type Engine interface {
 	ActiveSessionID() string
 }
 
+// EndInfo reports that a capture session ended (normally, by auto-stop, or
+// because of a capture error). Error is empty when the WAV was finalized as
+// valid; otherwise it carries the redacted capture/validation failure.
+type EndInfo struct {
+	Summary audio.Summary
+	Error   string
+}
+
 // Service manages recording sessions and their metadata rows.
 type Service struct {
 	repo     *store.RecordingRepository
@@ -54,6 +62,8 @@ type Service struct {
 	busy      bool
 	active    *ActiveRecording
 	finalized map[string]bool
+	pcmTap    func(sessionID string, pcm []byte)
+	endHook   func(EndInfo)
 }
 
 // ActiveRecording describes the in-progress capture session.
@@ -72,6 +82,11 @@ type ActiveRecording struct {
 type StartInput struct {
 	DeviceID      string `json:"deviceId"`
 	MaxDurationMs *int64 `json:"maxDurationMs"`
+	// ID lets an embedded caller (the dictation manager) choose the session /
+	// recording id. It cannot be set over audio.record.start (json:"-").
+	ID string `json:"-"`
+	// NoteID links the new recording row to its note. It is internal-only.
+	NoteID *string `json:"-"`
 }
 
 // StartOutput is returned by Start and the audio.record.start handler.
@@ -95,6 +110,7 @@ func NewService(repo *store.RecordingRepository, settingsSvc *settings.Service, 
 		OnLevel: func(level audio.Level) { svc.HandleLevel(level) },
 		OnDone:  func(summary audio.Summary) { svc.HandleDone(summary) },
 		OnError: func(summary audio.Summary, message string) { svc.HandleError(summary, message) },
+		OnPCM:   func(sessionID string, pcm []byte) { svc.HandlePCM(sessionID, pcm) },
 	})
 	svc = NewServiceWithEngine(repo, settingsSvc, engine, emit)
 	svc.dir = recordingsDir
@@ -186,10 +202,14 @@ func (s *Service) Start(in StartInput) (StartOutput, error) {
 	}
 
 	now := s.now()
-	id := uuid.NewString()
+	id := strings.TrimSpace(in.ID)
+	if id == "" {
+		id = uuid.NewString()
+	}
 	path := filepath.Join(root, now.Format("2006"), now.Format("01"), id+".wav")
 	rec := &store.Recording{
 		ID:         id,
+		NoteID:     in.NoteID,
 		Kind:       store.RecordingKindMic,
 		FilePath:   path,
 		Mime:       "audio/wav",
@@ -280,9 +300,53 @@ func (s *Service) Stop() (audio.Summary, error) {
 	return summary, nil
 }
 
+// SetRecordingsDir overrides the recordings root directory. It is intended for
+// tests; production uses paths.RecordingsDir() when dir is empty.
+func (s *Service) SetRecordingsDir(dir string) {
+	s.mu.Lock()
+	s.dir = dir
+	s.mu.Unlock()
+}
+
+// SetPCMTap installs the live PCM consumer used by the dictation manager.
+// The tap is called on the capture goroutine with slices that must be copied
+// before they are retained. Passing nil removes the tap.
+func (s *Service) SetPCMTap(fn func(sessionID string, pcm []byte)) {
+	s.mu.Lock()
+	s.pcmTap = fn
+	s.mu.Unlock()
+}
+
+// SetEndHook installs a callback invoked exactly once per session after the
+// recording row and WAV have been finalized (including crash-relevant error
+// paths). It runs on the capture (or Stop) goroutine, so it must return fast.
+func (s *Service) SetEndHook(fn func(EndInfo)) {
+	s.mu.Lock()
+	s.endHook = fn
+	s.mu.Unlock()
+}
+
 // HandleLevel forwards throttled capture level events to the renderer.
 func (s *Service) HandleLevel(level audio.Level) {
 	s.emitEvent("audio.level", level)
+}
+
+// HandlePCM forwards captured PCM frames for the active session to the PCM
+// tap (dictation). Frames for ended or unknown sessions are dropped.
+func (s *Service) HandlePCM(sessionID string, pcm []byte) {
+	if sessionID == "" || len(pcm) == 0 {
+		return
+	}
+	s.mu.Lock()
+	if s.active == nil || s.active.ID != sessionID {
+		s.mu.Unlock()
+		return
+	}
+	tap := s.pcmTap
+	s.mu.Unlock()
+	if tap != nil {
+		tap(sessionID, pcm)
+	}
 }
 
 // HandleDone is the recorder OnDone callback. It finalizes the metadata row
@@ -308,8 +372,8 @@ func (s *Service) HandleError(summary audio.Summary, message string) {
 	})
 }
 
-// finalize writes final file stats to the metadata row and emits
-// audio.record.done once per session id.
+// finalize writes final file stats to the metadata row, emits
+// audio.record.done and runs the end hook exactly once per session id.
 func (s *Service) finalize(summary audio.Summary, runErr error) {
 	id := summary.SessionID
 	if id == "" {
@@ -324,7 +388,15 @@ func (s *Service) finalize(summary audio.Summary, runErr error) {
 	if s.active != nil && s.active.ID == id {
 		s.active = nil
 	}
+	hook := s.endHook
 	s.mu.Unlock()
+
+	// Capture failures are also carried on the summary (set by the recorder
+	// before OnDone), so a failure path that only receives OnDone still marks
+	// the row failed.
+	if runErr == nil && summary.Error != "" {
+		runErr = errors.New(summary.Error)
+	}
 
 	fileBytes := int64(44) + summary.DataBytes
 	if info, err := os.Stat(summary.Path); err == nil {
@@ -346,6 +418,9 @@ func (s *Service) finalize(summary audio.Summary, runErr error) {
 		}
 	}
 	s.emitEvent("audio.record.done", summary)
+	if hook != nil {
+		hook(EndInfo{Summary: summary, Error: errText})
+	}
 }
 
 // startError maps recorder start failures to normalized IPC errors, redacting

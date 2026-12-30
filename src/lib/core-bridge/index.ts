@@ -71,5 +71,21 @@ export type {
   CoreReadyPayload,
   HotkeyTriggeredPayload,
   CoreEventName,
+  // Dictation
+  DictationState,
+  DictationStartInput,
+  DictationStartOutput,
+  DictationSessionInput,
+  DictationStopOutput,
+  DictationStateEvent,
+  DictationFinalEvent,
+  DictationErrorEvent,
+  DictationStatusOutput,
+  // Recovery
+  RecoveryAction,
+  RecoveryItem,
+  RecoveryListResponse,
+  RecoveryResolveInput,
+  RecoveryResolveOutput,
 } from './contract';
 export { CORE_METHODS, CORE_EVENTS, PROTOCOL_VERSION } from './contract';

@@ -57,7 +57,7 @@ func Open(path string) (*DB, error) {
 
 	// Enable WAL mode for better concurrent read/write performance and crash
 	// safety. Foreign keys are enforced.
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;"); err != nil {
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;"); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("configure sqlite: %w", err)
 	}

@@ -10,41 +10,51 @@ CREATE TABLE IF NOT EXISTS settings (
 `
 
 // Migration 0002: notes table - core note storage.
+//
+// `seq` is the INTEGER PRIMARY KEY (rowid alias) used by the FTS5 external
+// content table (`content_rowid=seq`). `id` is the public UUID stored as a
+// unique text column. FTS5 external content requires an integer rowid, so the
+// rowid alias must be separate from the text UUID id.
 const migration0002Notes = `
 CREATE TABLE IF NOT EXISTS notes (
-	id              TEXT PRIMARY KEY,
-	title           TEXT NOT NULL DEFAULT '',
-	content_json    TEXT NOT NULL DEFAULT '{}',
-	plain_text      TEXT NOT NULL DEFAULT '',
-	base_rev        INTEGER NOT NULL DEFAULT 0,
-	is_pinned       INTEGER NOT NULL DEFAULT 0,
-	is_archived     INTEGER NOT NULL DEFAULT 0,
-	is_trashed      INTEGER NOT NULL DEFAULT 0,
+	seq                 INTEGER PRIMARY KEY AUTOINCREMENT,
+	id                  TEXT UNIQUE NOT NULL,
+	title               TEXT NOT NULL DEFAULT '',
+	content_json        TEXT NOT NULL DEFAULT '{}',
+	plain_text          TEXT NOT NULL DEFAULT '',
+	base_rev            INTEGER NOT NULL DEFAULT 0,
+	is_pinned           INTEGER NOT NULL DEFAULT 0,
+	is_archived         INTEGER NOT NULL DEFAULT 0,
+	is_trashed          INTEGER NOT NULL DEFAULT 0,
 	dictation_session_id TEXT DEFAULT NULL,
-	created_at      TEXT NOT NULL DEFAULT (datetime('now')),
-	updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+	created_at          TEXT NOT NULL DEFAULT (datetime('now')),
+	updated_at          TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_notes_updated_at ON notes(updated_at DESC);
 CREATE INDEX IF NOT EXISTS notes_trashed_archived ON notes(is_trashed, is_archived);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_notes_id_unique ON notes(id);
 `
 
 // Migration 0003: full-text search virtual table for notes.
+//
+// External content FTS5 over the notes table, keyed by the integer rowid alias
+// `seq` (not the text UUID `id`).
 const migration0003FTS = `
 CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
 	title,
 	plain_text,
 	content=notes,
-	content_rowid=id
+	content_rowid=seq
 );
 CREATE TRIGGER IF NOT EXISTS notes_ai AFTER INSERT ON notes BEGIN
-	INSERT INTO notes_fts(rowid, title, plain_text) VALUES (new.id, new.title, new.plain_text);
+	INSERT INTO notes_fts(rowid, title, plain_text) VALUES (new.seq, new.title, new.plain_text);
 END;
 CREATE TRIGGER IF NOT EXISTS notes_ad AFTER DELETE ON notes BEGIN
-	INSERT INTO notes_fts(notes_fts, rowid, title, plain_text) VALUES ('delete', old.id, old.title, old.plain_text);
+	INSERT INTO notes_fts(notes_fts, rowid, title, plain_text) VALUES ('delete', old.seq, old.title, old.plain_text);
 END;
 CREATE TRIGGER IF NOT EXISTS notes_au AFTER UPDATE ON notes BEGIN
-	INSERT INTO notes_fts(notes_fts, rowid, title, plain_text) VALUES ('delete', old.id, old.title, old.plain_text);
-	INSERT INTO notes_fts(rowid, title, plain_text) VALUES (new.id, new.title, new.plain_text);
+	INSERT INTO notes_fts(notes_fts, rowid, title, plain_text) VALUES ('delete', old.seq, old.title, old.plain_text);
+	INSERT INTO notes_fts(rowid, title, plain_text) VALUES (new.seq, new.title, new.plain_text);
 END;
 `
 

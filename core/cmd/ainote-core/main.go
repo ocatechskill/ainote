@@ -15,6 +15,7 @@ import (
 
 	"github.com/ainote/ainote/core/internal/ai"
 	"github.com/ainote/ainote/core/internal/audio"
+	"github.com/ainote/ainote/core/internal/dictation"
 	"github.com/ainote/ainote/core/internal/extension"
 	"github.com/ainote/ainote/core/internal/hotkeys"
 	"github.com/ainote/ainote/core/internal/ipc"
@@ -131,6 +132,36 @@ func run() error {
 	)
 	recordingSvc.RegisterHandlers(router)
 
+	// Dictation manager: capture -> chunker -> scheduler -> persisted
+	// transcript segments + renderer events. Wires the recording PCM tap and
+	// end hook internally.
+	dictationSvc, err := dictation.NewManager(dictation.ManagerConfig{
+		Recordings:  store.NewRecordingRepository(db),
+		Transcripts: store.NewTranscriptRepository(db),
+		Notes:       notesRepo,
+		Recording:   recordingSvc,
+		STT:         sttSvc,
+		ProviderCfg: providerCfgSvc,
+		Emit:        func(event string, payload any) { _ = client.Emit(event, payload) },
+		Chunker:     dictation.DefaultChunkerConfig(),
+		Scheduler: dictation.SchedulerConfig{
+			Concurrency: 2,
+			MaxRetries:  2,
+			PromptChars: 600,
+		},
+		FinalizeTimeout: 3 * time.Minute,
+		Now:             time.Now,
+	})
+	if err != nil {
+		return fmt.Errorf("create dictation manager: %w", err)
+	}
+	dictationSvc.RegisterHandlers(router)
+
+	// Crash recovery: list unfinished recordings and resolve user recover /
+	// discard decisions. Emits recovery.found at startup.
+	recoverySvc := dictation.NewRecovery(dictationSvc)
+	recoverySvc.RegisterHandlers(router)
+
 	hotkeyManager := hotkeys.NewManager(func(action string) {
 		logging.Info("hotkey triggered action=%s", action)
 		_ = client.Emit("hotkey.triggered", map[string]any{
@@ -149,6 +180,16 @@ func run() error {
 	}
 
 	registerHandlers(router, hotkeyManager, settingsSvc, notesRepo, providerCfgSvc, recDir)
+
+	// Startup crash recovery scan: report unfinished recordings so the UI can
+	// offer recovery. Pulled state (recovery.list) is the reliable source;
+	// recovery.found is a best-effort push for clients already subscribed.
+	recoveryItems, scanErr := recoverySvc.Scan()
+	if scanErr != nil {
+		logging.Warn("recovery scan failed: %v", scanErr)
+	} else {
+		recoverySvc.EmitFound(recoveryItems)
+	}
 
 	_ = client.Emit("core.ready", map[string]any{
 		"coreVersion":  coreVersion,

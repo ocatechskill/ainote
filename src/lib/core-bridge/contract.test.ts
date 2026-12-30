@@ -22,6 +22,12 @@ describe('IPC contract', () => {
     expect(CORE_METHODS.audioDevices).toBe('audio.devices');
     expect(CORE_METHODS.audioRecordStart).toBe('audio.record.start');
     expect(CORE_METHODS.audioRecordStop).toBe('audio.record.stop');
+    expect(CORE_METHODS.audioRecordStatus).toBe('audio.record.status');
+    expect(CORE_METHODS.dictationStart).toBe('dictation.start');
+    expect(CORE_METHODS.dictationStop).toBe('dictation.stop');
+    expect(CORE_METHODS.dictationCancel).toBe('dictation.cancel');
+    expect(CORE_METHODS.recoveryList).toBe('recovery.list');
+    expect(CORE_METHODS.recoveryResolve).toBe('recovery.resolve');
     expect(CORE_METHODS.providersSmoke).toBe('providers.smoke');
   });
 
@@ -30,6 +36,10 @@ describe('IPC contract', () => {
     expect(CORE_EVENTS.audioLevel).toBe('audio.level');
     expect(CORE_EVENTS.audioRecordDone).toBe('audio.record.done');
     expect(CORE_EVENTS.audioRecordError).toBe('audio.record.error');
+    expect(CORE_EVENTS.dictationState).toBe('dictation.state');
+    expect(CORE_EVENTS.dictationFinal).toBe('dictation.final');
+    expect(CORE_EVENTS.dictationError).toBe('dictation.error');
+    expect(CORE_EVENTS.recoveryFound).toBe('recovery.found');
     expect(CORE_EVENTS.hotkeyTriggered).toBe('hotkey.triggered');
   });
 });

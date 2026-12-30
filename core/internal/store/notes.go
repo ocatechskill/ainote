@@ -170,7 +170,7 @@ func (r *NoteRepository) List(filter NoteFilter) ([]*Note, error) {
 	}
 
 	if filter.Search != "" {
-		query += ` AND id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?)`
+		query += ` AND id IN (SELECT id FROM notes WHERE seq IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH ?))`
 		args = append(args, filter.Search)
 	}
 

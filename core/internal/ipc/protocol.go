@@ -65,4 +65,12 @@ const (
 	CodeTimeout             = "E_TIMEOUT"
 	CodeInternal            = "E_INTERNAL"
 	CodeFileTooLarge        = "E_FILE_TOO_LARGE"
+	CodeNoProvider          = "E_NO_PROVIDER"
+	CodeNoKey               = "E_NO_KEY"
+	CodeAuth                = "E_AUTH"
+	CodeRateLimit           = "E_RATE_LIMIT"
+	CodeQuota               = "E_QUOTA"
+	CodeCancelled           = "E_CANCELLED"
+	CodeUnsupportedFormat   = "E_UNSUPPORTED_FORMAT"
+	CodeDecode              = "E_DECODE"
 )

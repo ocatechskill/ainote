@@ -14,6 +14,9 @@ import (
 // ErrNotFound is returned when a provider config does not exist.
 var ErrNotFound = errors.New("provider config not found")
 
+// ErrRouteNotFound is returned when a task routing default does not exist.
+var ErrRouteNotFound = errors.New("task route not found")
+
 // ProviderConfig is a user-configured provider account. The API key is
 // stored in the OS keychain, not in SQLite. SQLite only tracks has_key
 // and a key_hint (last 4 chars) for UI display.
@@ -322,6 +325,28 @@ func (s *Service) ListTaskRoutes() ([]TaskRoute, error) {
 		routes = append(routes, r)
 	}
 	return routes, rows.Err()
+}
+
+// GetTaskRoute returns the routing default for a task type, or
+// ErrRouteNotFound when none is configured.
+func (s *Service) GetTaskRoute(task string) (*TaskRoute, error) {
+	var r TaskRoute
+	var modelID, voiceID sql.NullString
+	err := s.db.QueryRow(`SELECT task, provider_id, model_id, voice_id, updated_at FROM task_routing WHERE task = ?`, task).
+		Scan(&r.Task, &r.ProviderID, &modelID, &voiceID, &r.UpdatedAt)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrRouteNotFound
+		}
+		return nil, fmt.Errorf("get task route %q: %w", task, err)
+	}
+	if modelID.Valid {
+		r.ModelID = &modelID.String
+	}
+	if voiceID.Valid {
+		r.VoiceID = &voiceID.String
+	}
+	return &r, nil
 }
 
 // SetTaskRoute sets the routing default for a task type.

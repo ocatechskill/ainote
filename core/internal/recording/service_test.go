@@ -789,3 +789,92 @@ func TestHandlers(t *testing.T) {
 		}
 	}
 }
+
+func TestPCMTapAndEndHook(t *testing.T) {
+	h := newHarness(t)
+
+	var pcmCalls []struct {
+		sessionID string
+		bytes     int
+	}
+	var endCalls []struct {
+		sessionID string
+		duration  int64
+		err       string
+	}
+
+	h.svc.SetPCMTap(func(sessionID string, pcm []byte) {
+		pcmCalls = append(pcmCalls, struct {
+			sessionID string
+			bytes     int
+		}{sessionID, len(pcm)})
+	})
+	h.svc.SetEndHook(func(info EndInfo) {
+		endCalls = append(endCalls, struct {
+			sessionID string
+			duration  int64
+			err       string
+		}{info.Summary.SessionID, info.Summary.DurationMs, info.Error})
+	})
+
+	out, err := h.svc.Start(StartInput{})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	// PCM for the active session is forwarded; PCM for a different session is dropped.
+	h.svc.HandlePCM(out.SessionID, make([]byte, 640))
+	h.svc.HandlePCM("other-session", make([]byte, 640))
+	if len(pcmCalls) != 1 || pcmCalls[0].sessionID != out.SessionID || pcmCalls[0].bytes != 640 {
+		t.Fatalf("pcm calls = %+v", pcmCalls)
+	}
+
+	// Manual stop: end hook fires exactly once after the row is finalized.
+	if _, err := h.svc.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if len(endCalls) != 1 || endCalls[0].sessionID != out.SessionID || endCalls[0].duration != 20 {
+		t.Fatalf("end calls = %+v", endCalls)
+	}
+	if len(endCalls[0].err) > 0 {
+		t.Fatalf("unexpected end error: %q", endCalls[0].err)
+	}
+
+	// Re-stops are ignored: end hook fires only once.
+	if _, err := h.svc.Stop(); err == nil {
+		t.Fatal("expected Stop to fail after finalize")
+	}
+	if len(endCalls) != 1 {
+		t.Fatalf("end calls after second stop = %d, want 1", len(endCalls))
+	}
+}
+
+func TestStartInputIDAndNoteID(t *testing.T) {
+	h := newHarness(t)
+
+	noteID := "note-dictation"
+	out, err := h.svc.Start(StartInput{
+		ID:     "dict-rec-1",
+		NoteID: &noteID,
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if out.RecordingID != "dict-rec-1" || out.SessionID != "dict-rec-1" {
+		t.Fatalf("expected chosen id, got %+v", out)
+	}
+	rec, err := h.repo.Get(out.RecordingID)
+	if err != nil {
+		t.Fatalf("get recording: %v", err)
+	}
+	if rec.NoteID == nil || *rec.NoteID != noteID {
+		t.Fatalf("note id not persisted: %+v", rec.NoteID)
+	}
+	if _, err := h.svc.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	rec, _ = h.repo.Get(out.RecordingID)
+	if rec.NoteID == nil || *rec.NoteID != noteID {
+		t.Fatalf("note id lost on finalize: %+v", rec.NoteID)
+	}
+}

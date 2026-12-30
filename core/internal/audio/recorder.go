@@ -95,12 +95,19 @@ type Summary struct {
 	WAVError        string  `json:"wavError,omitempty"`
 	StartedAt       string  `json:"startedAt"`
 	EndedAt         string  `json:"endedAt"`
+	// Error is set when the capture stream failed mid-session. The partial WAV
+	// is still finalized and validated so callers can preserve/retry it.
+	Error string `json:"error,omitempty"`
 }
 
 type Callbacks struct {
 	OnLevel func(Level)
 	OnDone  func(Summary)
 	OnError func(Summary, string)
+	// OnPCM receives each captured PCM16 slice right after it is written to the
+	// WAV file. The slice is reused by the capture loop; callers must copy it
+	// before retaining. It runs on the capture goroutine, so it must not block.
+	OnPCM func(sessionID string, pcm []byte)
 }
 
 type Recorder struct {
@@ -327,6 +334,9 @@ loop:
 				break loop
 			}
 			s.dataBytes += int64(n)
+			if s.rec.cbs.OnPCM != nil {
+				s.rec.cbs.OnPCM(s.id, buf[:n])
+			}
 
 			chunkSumSq, chunkPeak, frames := pcmStats(buf[:n])
 			s.totalSumSq += chunkSumSq
@@ -410,6 +420,9 @@ loop:
 		StartedAt:       s.startedAt.UTC().Format(time.RFC3339Nano),
 		EndedAt:         ended.UTC().Format(time.RFC3339Nano),
 	}
+	if runErr != nil {
+		s.summary.Error = runErr.Error()
+	}
 	s.err = runErr
 
 	// Invoke callbacks before closing doneCh so Stop() only returns after
@@ -453,13 +466,12 @@ func clamp01(v float64) float64 {
 	return v
 }
 
-// writeWAVHeader writes a canonical 44-byte PCM WAV header at offset 0.
-// WriteAt does not change the file's current write offset.
-func writeWAVHeader(f *os.File, dataBytes int64) error {
-	if dataBytes < 0 || dataBytes > math.MaxUint32-36 {
-		return errors.New("recording exceeds WAV size limit")
-	}
+// buildWAVHeader returns a canonical 44-byte PCM16 WAV header for dataBytes.
+func buildWAVHeader(dataBytes int64) ([44]byte, error) {
 	var h [44]byte
+	if dataBytes < 0 || dataBytes > math.MaxUint32-36 {
+		return h, errors.New("recording exceeds WAV size limit")
+	}
 	copy(h[0:4], "RIFF")
 	binary.LittleEndian.PutUint32(h[4:8], uint32(36+dataBytes))
 	copy(h[8:12], "WAVE")
@@ -473,7 +485,17 @@ func writeWAVHeader(f *os.File, dataBytes int64) error {
 	binary.LittleEndian.PutUint16(h[34:36], BitsPerSample)
 	copy(h[36:40], "data")
 	binary.LittleEndian.PutUint32(h[40:44], uint32(dataBytes))
-	_, err := f.WriteAt(h[:], 0)
+	return h, nil
+}
+
+// writeWAVHeader writes a canonical 44-byte PCM WAV header at offset 0.
+// WriteAt does not change the file's current write offset.
+func writeWAVHeader(f *os.File, dataBytes int64) error {
+	h, err := buildWAVHeader(dataBytes)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteAt(h[:], 0)
 	return err
 }
 
