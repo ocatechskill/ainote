@@ -14,6 +14,8 @@ export function NotesList() {
   const searchQuery = useNotesStore((s) => s.searchQuery);
   const softDeleteNote = useNotesStore((s) => s.softDeleteNote);
   const restoreNote = useNotesStore((s) => s.restoreNote);
+  const activeNote = useNotesStore((s) => s.activeNote);
+  const loadNote = useNotesStore((s) => s.loadNote);
 
   const [activeFilter, setActiveFilter] = useState<NotesListFilter>(filter);
   const [query, setQuery] = useState(searchQuery);
@@ -138,14 +140,11 @@ export function NotesList() {
             {filteredNotes.map((note) => {
               const isTrashed = activeFilter === 'trashed';
               return (
-                <li key={note.id} className="notes-list-item">
+                <li key={note.id} className={`notes-list-item ${activeNote?.id === note.id ? 'is-active' : ''}`}>
                   <button
                     type="button"
                     className="notes-list-item-link"
-                    onClick={() => {
-                      // Opening a note is handled by parent via onNoteSelect.
-                      // For now, context menu actions are available.
-                    }}
+                    onClick={() => void loadNote(note.id)}
                     onContextMenu={(e) => handleContextMenu(e, note.id)}
                     title={note.title || '(no title)'}
                   >

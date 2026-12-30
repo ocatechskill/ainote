@@ -30,6 +30,7 @@ import {
   sleep,
 } from './lib/format';
 import { useDictation } from './lib/dictation/useDictation';
+import { useNotesStore } from './stores/notesStore';
 import type { WindowMode } from './modes';
 import type {
   AppInfo,
@@ -137,6 +138,9 @@ export default function App() {
 
   // Note export dialog state.
   const [exportOpen, setExportOpen] = useState(false);
+
+  // Developer panel toggle (hidden by default).
+  const [showDeveloper, setShowDeveloper] = useState(false);
 
   // ------------------------------------------------------------------
   // Logging and window controls
@@ -876,74 +880,113 @@ export default function App() {
           <NotesList />
         </main>
       ) : (
-        <main className="content">
-          <div className="grid">
-            <div className="col">
-              <CoreCard
-                coreState={coreState}
-                info={info}
-                pingMs={pingMs}
-                pinging={pinging}
-                onPing={() => void pingCore()}
-              />
-              <AudioCard
-                coreOnline={coreOnline}
-                devices={devices}
-                devicesError={devicesError}
-                devicesLoading={devicesLoading}
-                recording={recording}
-                busy={recordingBusy}
-                elapsedMs={elapsedMs}
-                levelRms={levelRms}
-                levelDurationMs={levelDurationMs}
-                summary={lastSummary}
-                audioError={audioError}
-                preferredDeviceId={preferredDeviceId}
-                onStart={(ms) => void startRecording(ms, 'ui', preferredDeviceId || undefined)}
-                onStop={() => void stopRecording('ui')}
-                onRefreshDevices={() => void refreshDevices()}
-                onDeviceChange={onDeviceChange}
-              />
-              <HotkeysCard
-                hotkeys={hotkeys}
-                hotkeyCount={hotkeyCount}
-                lastHotkey={lastHotkey}
-                hotkeyToRecordMs={hotkeyToRecordMs}
-              />
+        <main className="content content-app">
+          <div className="app-layout">
+            <div className="app-sidebar">
+              <div className="app-sidebar-header">
+                <button
+                  type="button"
+                  className="btn primary btn-sm"
+                  onClick={() => void createNoteDictation('Untitled').then((id) => {
+                    const store = useNotesStore.getState();
+                    void store.loadNote(id);
+                  })}
+                  disabled={!coreOnline}
+                >
+                  + New note
+                </button>
+              </div>
+              <NotesList />
             </div>
-            <div className="col">
-              <WindowCard
-                mode={mode}
-                solid={solid}
-                trayState={trayState}
-                displays={displays}
-                onMode={(next) => void applyMode(next)}
-                onToggleSolid={() => setSolid((value) => !value)}
-                onRefreshDisplays={() => void refreshDisplays()}
-                onHide={() => void hideWindow()}
-              />
-              <ProvidersManagement coreOnline={coreOnline} />
-              <ProvidersCard
-                coreOnline={coreOnline}
-                running={providersRunning}
-                response={providersResponse}
-                error={providersError}
-                onRun={() => void runProviderSmoke()}
-              />
-              <KeychainCard
-                coreOnline={coreOnline}
-                running={keychainRunning}
-                result={keychainResult}
-                error={keychainError}
-                onRun={() => void runKeychainTest()}
-              />
-              <FileTranscribeCard coreOnline={coreOnline} />
-              <EventLog entries={logs} onClear={() => setLogs([])} />
+            <div className="app-main">
+              <NoteEditorPage />
             </div>
           </div>
-          <footer className="footer">
-            Local-first · NeutralinoJS 6.11 · React 19 · Go core {info?.coreVersion ?? '0.1.0-phase1a'}
-          </footer>
+          <div className="app-statusbar">
+            <span className={`status-dot ${coreOnline ? 'status-dot-on' : 'status-dot-off'}`} />
+            <span className="status-text">
+              {coreOnline ? 'Ready' : coreState === 'offline' ? 'Core offline' : 'Connecting…'}
+            </span>
+            {dictationIsActive && (
+              <span className="status-dictation">
+                {dictationMode === 'streaming' ? 'Transcribing…' : 'Listening…'}
+              </span>
+            )}
+            <span className="status-spacer" />
+            <span className="status-hint">Ctrl+Alt+Space to dictate</span>
+            <button
+              type="button"
+              className="status-dev-toggle"
+              onClick={() => setShowDeveloper((v) => !v)}
+              title={showDeveloper ? 'Hide developer panel' : 'Show developer panel'}
+            >
+              {showDeveloper ? '▼ Dev' : '▶ Dev'}
+            </button>
+          </div>
+          {showDeveloper && (
+            <div className="app-developer">
+              <div className="developer-grid">
+                <CoreCard
+                  coreState={coreState}
+                  info={info}
+                  pingMs={pingMs}
+                  pinging={pinging}
+                  onPing={() => void pingCore()}
+                />
+                <AudioCard
+                  coreOnline={coreOnline}
+                  devices={devices}
+                  devicesError={devicesError}
+                  devicesLoading={devicesLoading}
+                  recording={recording}
+                  busy={recordingBusy}
+                  elapsedMs={elapsedMs}
+                  levelRms={levelRms}
+                  levelDurationMs={levelDurationMs}
+                  summary={lastSummary}
+                  audioError={audioError}
+                  preferredDeviceId={preferredDeviceId}
+                  onStart={(ms) => void startRecording(ms, 'ui', preferredDeviceId || undefined)}
+                  onStop={() => void stopRecording('ui')}
+                  onRefreshDevices={() => void refreshDevices()}
+                  onDeviceChange={onDeviceChange}
+                />
+                <HotkeysCard
+                  hotkeys={hotkeys}
+                  hotkeyCount={hotkeyCount}
+                  lastHotkey={lastHotkey}
+                  hotkeyToRecordMs={hotkeyToRecordMs}
+                />
+                <WindowCard
+                  mode={mode}
+                  solid={solid}
+                  trayState={trayState}
+                  displays={displays}
+                  onMode={(next) => void applyMode(next)}
+                  onToggleSolid={() => setSolid((value) => !value)}
+                  onRefreshDisplays={() => void refreshDisplays()}
+                  onHide={() => void hideWindow()}
+                />
+                <ProvidersManagement coreOnline={coreOnline} />
+                <ProvidersCard
+                  coreOnline={coreOnline}
+                  running={providersRunning}
+                  response={providersResponse}
+                  error={providersError}
+                  onRun={() => void runProviderSmoke()}
+                />
+                <KeychainCard
+                  coreOnline={coreOnline}
+                  running={keychainRunning}
+                  result={keychainResult}
+                  error={keychainError}
+                  onRun={() => void runKeychainTest()}
+                />
+                <FileTranscribeCard coreOnline={coreOnline} />
+                <EventLog entries={logs} onClear={() => setLogs([])} />
+              </div>
+            </div>
+          )}
         </main>
       )}
       <ExportDialog
