@@ -625,7 +625,7 @@ Re-run onboarding from Settings. No local model download step exists.
 
 ### 1A.2 Window, Tray, Hotkeys
 
-- [ ] **1A-05 — Window frame & modes**
+- [x] **1A-05 — Window frame & modes** (done: WindowController with settings persistence, mode switching, pin/clamp)
   - `WindowController` wrapping Neutralino window APIs; custom Titlebar with drag region and exclusions (mode buttons, pin, menu, close); implement Pill / Floating Note / Studio sizes, min sizes, transitions; persist mode per settings.
   - Restore/clamp bounds using `computer.getDisplays()`; always-on-top toggle synced with tray state; transparent styling with "Opaque background" fallback setting; test at 100%/125%/150% DPI.
 - [ ] **1A-06 — Tray integration**

@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,12 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+// ErrNotFound is returned when a requested entity does not exist.
+var ErrNotFound = errors.New("not found")
+
+// ErrConflict is returned when optimistic concurrency fails.
+var ErrConflict = errors.New("conflict")
 
 // DB wraps a SQLite connection with migration support.
 type DB struct {

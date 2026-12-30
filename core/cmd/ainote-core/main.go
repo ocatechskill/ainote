@@ -96,6 +96,7 @@ func run() error {
 	}
 	defer db.Close()
 	settingsSvc := settings.New(db)
+	notesRepo := store.NewNoteRepository(db)
 
 	logging.Info("store opened path=%s", dbPath)
 
@@ -131,7 +132,7 @@ func run() error {
 		}
 	}
 
-	registerHandlers(router, recorder, hotkeyManager, settingsSvc, recDir)
+	registerHandlers(router, recorder, hotkeyManager, settingsSvc, notesRepo, recDir)
 
 	_ = client.Emit("core.ready", map[string]any{
 		"coreVersion":  coreVersion,
@@ -160,7 +161,7 @@ func handleRequest(ctx context.Context, client *extension.Client, router *ipc.Ro
 	}
 }
 
-func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, recordingDir string) {
+func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, notesRepo *store.NoteRepository, recordingDir string) {
 	router.Handle("app.ping", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		return map[string]any{
 			"pong":        true,
@@ -357,5 +358,174 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 			return nil, ipc.Err(ipc.CodeInternal, err.Error())
 		}
 		return map[string]any{"keys": keys, "prefix": p.Prefix}, nil
+	})
+
+	router.Handle("notes.list", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Archived  *bool  `json:"archived"`
+			Trashed   *bool  `json:"trashed"`
+			Pinned    *bool  `json:"pinned"`
+			Search    string `json:"search"`
+			Limit     int    `json:"limit"`
+			Offset    int    `json:"offset"`
+			Sort      string `json:"sort"`
+			SortDesc  *bool  `json:"sortDesc"`
+		}
+		if len(params) > 0 && string(params) != "null" {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.list parameters")
+			}
+		}
+		filter := store.NoteFilter{
+			Archived:  p.Archived != nil && *p.Archived,
+			Trashed:   p.Trashed != nil && *p.Trashed,
+			Pinned:    p.Pinned,
+			Search:    p.Search,
+			Limit:     p.Limit,
+			Offset:    p.Offset,
+			Sort:      p.Sort,
+			SortDesc:  p.SortDesc != nil && *p.SortDesc,
+		}
+		if filter.Sort == "" {
+			filter.Sort = "updated"
+		}
+		notes, err := notesRepo.List(filter)
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"notes": notes}, nil
+	})
+
+	router.Handle("notes.get", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.get parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		note, err := notesRepo.Get(p.ID)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, ipc.Err(ipc.CodeNotFound, "note not found: "+p.ID)
+			}
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"note": note}, nil
+	})
+
+	router.Handle("notes.create", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Title              string  `json:"title"`
+			ContentJSON        string  `json:"contentJson"`
+			PlainText          string  `json:"plainText"`
+			DictationSessionID *string `json:"dictationSessionId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.create parameters")
+		}
+		note := &store.Note{
+			Title:              p.Title,
+			ContentJSON:        p.ContentJSON,
+			PlainText:          p.PlainText,
+			DictationSessionID: p.DictationSessionID,
+		}
+		if err := notesRepo.Create(note); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"note": note}, nil
+	})
+
+	router.Handle("notes.update", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID                 string  `json:"id"`
+			Title              string  `json:"title"`
+			ContentJSON        string  `json:"contentJson"`
+			PlainText          string  `json:"plainText"`
+			BaseRev            int64   `json:"baseRev"`
+			IsPinned           bool    `json:"isPinned"`
+			IsArchived         bool    `json:"isArchived"`
+			IsTrashed          bool    `json:"isTrashed"`
+			DictationSessionID *string `json:"dictationSessionId,omitempty"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.update parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		note := &store.Note{
+			ID:                 p.ID,
+			Title:              p.Title,
+			ContentJSON:        p.ContentJSON,
+			PlainText:          p.PlainText,
+			BaseRev:            p.BaseRev,
+			IsPinned:           p.IsPinned,
+			IsArchived:         p.IsArchived,
+			IsTrashed:          p.IsTrashed,
+			DictationSessionID: p.DictationSessionID,
+		}
+		if err := notesRepo.Update(note); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				return nil, ipc.Err(ipc.CodeConflict, "note was modified by another client; please reload and try again")
+			}
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"note": note}, nil
+	})
+
+	router.Handle("notes.delete", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.delete parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		if err := notesRepo.SoftDelete(p.ID); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"id": p.ID}, nil
+	})
+
+	router.Handle("notes.restore", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.restore parameters")
+		}
+		if strings.TrimSpace(p.ID) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
+		}
+		if err := notesRepo.Restore(p.ID); err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"id": p.ID}, nil
+	})
+
+	router.Handle("notes.search", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Query string `json:"query"`
+			Limit int    `json:"limit"`
+		}
+		if err := json.Unmarshal(params, &p); err != nil {
+			return nil, ipc.Err(ipc.CodeBadRequest, "invalid notes.search parameters")
+		}
+		if strings.TrimSpace(p.Query) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "query is required")
+		}
+		if p.Limit <= 0 {
+			p.Limit = 50
+		}
+		notes, err := notesRepo.Search(p.Query, p.Limit)
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"notes": notes}, nil
 	})
 }
