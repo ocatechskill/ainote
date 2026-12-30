@@ -70,6 +70,8 @@ export type {
   RecordingsGetResponse,
   ProviderSmokeResult,
   ProviderSmokeResponse,
+  ProviderConfig,
+  ProviderPresetView,
   CoreReadyPayload,
   HotkeyTriggeredPayload,
   CoreEventName,

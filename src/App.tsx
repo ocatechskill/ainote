@@ -17,6 +17,7 @@ import { HotkeysCard } from './components/HotkeysCard';
 import { KeychainCard } from './components/KeychainCard';
 import { ProvidersCard } from './components/ProvidersCard';
 import { WindowCard } from './components/WindowCard';
+import { Onboarding } from './components/Onboarding';
 import { ExpandIcon, HideIcon, PinIcon, RecordIcon, StopIcon } from './components/Icons';
 import {
   actionLabel,
@@ -105,6 +106,10 @@ export default function App() {
   const [keychainRunning, setKeychainRunning] = useState(false);
   const [keychainResult, setKeychainResult] = useState<KeychainResult | null>(null);
   const [keychainError, setKeychainError] = useState<string | null>(null);
+
+  // Onboarding state.
+  const [onboardingCompleted, setOnboardingCompleted] = useState<boolean | null>(null);
+  const [showOnboarding, setShowOnboarding] = useState(false);
 
   const [providersRunning, setProvidersRunning] = useState(false);
   const [providersResponse, setProvidersResponse] = useState<ProviderSmokeResponse | null>(null);
@@ -547,6 +552,23 @@ export default function App() {
         setCoreState('offline');
         pushLog('error', 'Go core is offline. The UI stays usable, but capture and provider checks are disabled.');
       }
+
+      // Check onboarding completion.
+      try {
+        const res = await request<{ value: string }>('settings.get', {
+          key: 'onboarding.completed',
+        }, 10_000);
+        if (!cancelled) {
+          setOnboardingCompleted(res.value === 'true');
+          setShowOnboarding(res.value !== 'true');
+        }
+      } catch {
+        // settings.get may fail if the key doesn't exist — show onboarding.
+        if (!cancelled) {
+          setOnboardingCompleted(false);
+          setShowOnboarding(true);
+        }
+      }
     })();
 
     return () => {
@@ -878,6 +900,17 @@ export default function App() {
         onClose={() => setExportOpen(false)}
         onExported={() => pushLog('ok', 'Note exported successfully.')}
       />
+
+      {showOnboarding && onboardingCompleted === false && (
+        <Onboarding
+          coreOnline={coreOnline}
+          onComplete={() => {
+            setShowOnboarding(false);
+            setOnboardingCompleted(true);
+            pushLog('ok', 'Onboarding complete. Voice and AI features are ready.');
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -137,3 +137,56 @@ export function VolumeIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+export function ArrowRightIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 12h14" />
+      <path d="M12 5l7 7-7 7" />
+    </svg>
+  );
+}
+
+export function ExternalLinkIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9" />
+      <polyline points="14 3 19 8 14 13" />
+    </svg>
+  );
+}
+
+export function KeyIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.778-7.778m0 0L21 2m-7.778 7.778" />
+    </svg>
+  );
+}
+
+export function MicIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z" />
+      <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+      <line x1="12" x2="12" y1="19" y2="1" />
+    </svg>
+  );
+}
+
+export function CheckCircleIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M22 11.08V12a10 10 0 1 1-5.93-9.124" />
+      <polyline points="22 4 12 14.01 9 11.01" />
+    </svg>
+  );
+}
+
+export function SkipIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg {...svgProps(size, className)}>
+      <path d="M5 3l14 9-14 9V3z" />
+    </svg>
+  );
+}

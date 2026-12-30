@@ -327,6 +327,43 @@ export interface TaskRoute {
   updatedAt?: string;
 }
 
+// ----- Onboarding types -----
+
+export type OnboardingStep = 'welcome' | 'add-provider' | 'task-defaults' | 'test-drive' | 'complete';
+
+export interface OnboardingTaskDefault {
+  task: string;
+  providerId: string;
+  modelId?: string;
+  voiceId?: string;
+}
+
+export interface OnboardingState {
+  completed: boolean;
+  currentStep: OnboardingStep;
+}
+
+// Provider API key page URLs for the "Add a provider" step.
+export const PROVIDER_KEY_URLS: Record<string, string> = {
+  groq: 'https://console.groq.com/keys',
+  openrouter: 'https://openrouter.ai/keys',
+  nvidia: 'https://build.nvidia.com/',
+  openai: 'https://platform.openai.com/api-keys',
+  gemini: 'https://aistudio.google.com/app/apikey',
+  anthropic: 'https://console.anthropic.com/',
+  elevenlabs: 'https://elevenlabs.io/',
+  deepgram: 'https://deepgram.com/',
+  custom: 'https://platform.openai.com/api-keys',
+};
+
+// Default task routing for 1A providers.
+export const DEFAULT_ONBOARDING_TASKS: OnboardingTaskDefault[] = [
+  { task: 'live_stt', providerId: '', modelId: undefined },
+  { task: 'file_stt', providerId: '', modelId: undefined },
+  { task: 'tts', providerId: '', modelId: undefined, voiceId: undefined },
+  { task: 'chat', providerId: '', modelId: undefined },
+];
+
 // ----- File transcription types -----
 
 export type FileTranscribeJobStatus =

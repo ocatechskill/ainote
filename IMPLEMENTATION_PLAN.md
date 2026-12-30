@@ -702,8 +702,15 @@ Re-run onboarding from Settings. No local model download step exists.
   - CSS: ai-scope-selector, ai-scope-btn, ai-scope-indicator, ai-result-panel, ai-result-header, ai-result-text, ai-result-actions, ai-scope-badge styles.
   - Tests: AIActionBar.test.tsx (10 tests) covering render, scope selector, disabled state, error event handling, apply modes (replace/append/insert/copy), discard behavior.
   - Mark 1A-22 complete in IMPLEMENTATION_PLAN.md.
-- [ ] **1A-23 — Onboarding (priority providers)**
-  - 4-step flow from Section 6.3 using 1A providers; skip allowed; provider setup validation; first dictation test (5 s) gated by configured STT; settings links from empty states; re-run from Settings.
+- [x] **1A-23 — Onboarding (priority providers)** (done: `src/components/Onboarding.tsx` with 4-step flow; integrated into `App.tsx` with settings-based persistence; new icons; TS types in `types.ts`; mock bridge already had providers handlers; tests for welcome/skip/provider-load/task-defaults/complete flow).
+  - Step 1: Welcome — BYOM explanation, feature list, skip option
+  - Step 2: Add a provider — provider cards with API key page links (os.open), key input, test connection, save
+  - Step 3: Task defaults — live_stt, file_stt, tts, chat provider/model/voice selection
+  - Step 4: Test drive — 5-second dictation test with level meter, hotkey info
+  - Completion: saves task defaults as provider routes, marks onboarding.completed in settings
+  - Tests: Onboarding.test.tsx (6 tests) covering welcome, skip, navigation, provider cards, disabled state
+  - CSS: onboarding styles for all steps
+  - Mark 1A-23 complete in IMPLEMENTATION_PLAN.md.
 - [ ] **1A-24 — Security, redaction, and settings polish**
   - Secret redaction tests (fake key absent from DB, logs, exported note/JSON, diagnostics); confirm CSP/allowlist works in packaged dev build; external link allowlist; provider base URL validation tests; settings pages for General/Dictation/Audio/Providers/Privacy/About with persistence.
 - [ ] **1A-25 — Tests & beta package**
