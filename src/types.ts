@@ -326,3 +326,82 @@ export interface TaskRoute {
   voiceId?: string;
   updatedAt?: string;
 }
+
+// ----- Dictation types -----
+
+export type DictationState =
+  | 'idle'
+  | 'starting'
+  | 'listening'
+  | 'stopping'
+  | 'finalizing'
+  | 'error';
+
+export interface DictationStartInput {
+  noteId?: string;
+  anchorId?: string;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  deviceId?: string;
+}
+
+export interface DictationStartOutput {
+  sessionId: string;
+  recordingId: string;
+  noteId?: string;
+  anchorId?: string;
+  providerId: string;
+  modelId: string;
+  language?: string;
+  mode: string;
+  transcriptId: string;
+  state: string;
+  startedAt: string;
+}
+
+export interface DictationStopOutput {
+  sessionId: string;
+  recordingId: string;
+  transcriptId?: string;
+  state: string;
+  text: string;
+  segments: number;
+  failedChunks: number;
+  error?: string;
+  code?: string;
+  audioPreserved: boolean;
+  cancelled?: boolean;
+  durationMs: number;
+  wavPath?: string;
+}
+
+export interface DictationStateEvent {
+  sessionId: string;
+  state: string;
+  mode: string;
+  providerId?: string;
+  modelId?: string;
+}
+
+export interface DictationFinalEvent {
+  sessionId: string;
+  noteId?: string;
+  anchorId?: string;
+  chunkIndex: number;
+  text: string;
+  startMs: number;
+  endMs: number;
+  segmentId: string;
+}
+
+export interface DictationErrorEvent {
+  sessionId: string;
+  recordingId: string;
+  error: string;
+  code?: string;
+  audioPreserved: boolean;
+  failedChunks?: number;
+  providerId?: string;
+  modelId?: string;
+}

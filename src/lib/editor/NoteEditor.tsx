@@ -26,6 +26,8 @@ export interface NoteEditorProps {
   disabled?: boolean;
   /** Editor height in CSS units. */
   height?: string;
+  /** Optional callback receiving the TipTap editor instance once created. */
+  onEditorReady?: (editor: any) => void;
 }
 
 /**
@@ -123,6 +125,7 @@ export function NoteEditor(props: NoteEditorProps) {
 
   if (editor) {
     editorRef.current = editor;
+    props.onEditorReady?.(editor);
   }
 
   // ------------------------------------------------------------------

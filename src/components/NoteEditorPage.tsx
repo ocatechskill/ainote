@@ -3,6 +3,8 @@ import { useNotesStore } from '../stores/notesStore';
 import { NoteEditor } from '../lib/editor/NoteEditor';
 import { useAutoSave } from '../lib/editor/useAutoSave';
 import { AIActionBar } from './AIActionBar';
+import type { DictationState, DictationFinalEvent, DictationErrorEvent } from '../types';
+import { bridge } from '../lib/core-bridge';
 
 
 /**
@@ -25,7 +27,9 @@ export function NoteEditorPage() {
   const [dictationSessionId, setDictationSessionId] = useState<string | null>(null);
   const [partialText, setPartialText] = useState('');
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [dictationState, setDictationState] = useState<DictationState | null>(null);
   const mountedRef = useRef(false);
+  const editorRef = useRef<any>(null);
 
   // ------------------------------------------------------------------
   // Ensure we have an active note
@@ -64,6 +68,7 @@ export function NoteEditorPage() {
     setPlainText(activeNote.plainText);
     setDictationSessionId(activeNote.dictationSessionId ?? null);
     setPartialText('');
+    setDictationState(null);
   }, [activeNote]);
 
   // ------------------------------------------------------------------
@@ -82,6 +87,47 @@ export function NoteEditorPage() {
     onSaved: () => setSaveError(null),
     onSaveError: (msg) => setSaveError(msg),
   });
+
+  // ------------------------------------------------------------------
+  // Dictation events (from Go core via CoreBridge)
+  // ------------------------------------------------------------------
+
+  useEffect(() => {
+    const offFinal = bridge.on('dictation.final', (evt) => {
+      const payload = evt.payload as DictationFinalEvent;
+
+      // Insert committed chunk text into the editor at the anchor paragraph.
+      const editor = editorRef.current;
+      if (editor && payload.text && dictationSessionId) {
+        editor.chain().focus().command(({ commands }: { commands: any }) => {
+          return commands.dictationSession?.insertDictationText(dictationSessionId, payload.text);
+        }).run();
+      }
+    });
+
+    const offState = bridge.on('dictation.state', (evt) => {
+      const payload = evt.payload as { state: string };
+      setDictationState(payload.state as DictationState);
+    });
+
+    const offError = bridge.on('dictation.error', (evt) => {
+      const payload = evt.payload as DictationErrorEvent;
+      if (payload.error) {
+        setSaveError(`Dictation: ${payload.error}`);
+      }
+    });
+
+    return () => {
+      offFinal();
+      offState();
+      offError();
+    };
+  }, [dictationSessionId]);
+
+  // Expose the editor instance so dictation text can be inserted.
+  const setEditorRef = useCallback((editor: any) => {
+    editorRef.current = editor;
+  }, []);
 
   // ------------------------------------------------------------------
   // Handlers
@@ -121,6 +167,16 @@ export function NoteEditorPage() {
         {saveError && (
           <span className="note-save-error">Save error: {saveError}</span>
         )}
+
+        {dictationState && dictationState !== 'idle' && (
+          <div className={`note-dictation-bar ${dictationState}`} role="status" aria-live="polite">
+            <span className="note-dictation-state">{dictationState}</span>
+            {dictationState === 'listening' && (
+              <span className="note-dictation-provider">{`${dictationState === 'listening' ? 'Listening' : ''}`}</span>
+            )}
+            {partialText && <span className="note-dictation-partial">{partialText}</span>}
+          </div>
+        )}
       </div>
 
       <AIActionBar
@@ -139,6 +195,7 @@ export function NoteEditorPage() {
         dictationSessionId={dictationSessionId}
         partialText={partialText}
         onContentChange={onContentChange}
+        onEditorReady={setEditorRef}
         disabled={!!activeNoteError}
       />
     </div>

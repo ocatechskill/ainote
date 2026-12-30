@@ -2551,3 +2551,73 @@ kbd {
     transition: none !important;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Dictation status bar (Floating Note)                               */
+/* ------------------------------------------------------------------ */
+
+.note-dictation-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 8px 0 0;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.note-dictation-bar.listening {
+  background: rgba(94, 234, 212, 0.1);
+  border: 1px solid rgba(94, 234, 212, 0.3);
+  color: #052e2b;
+  animation: pulse 2s ease-in-out infinite;
+}
+
+.note-dictation-bar.stopping,
+.note-dictation-bar.finalizing {
+  background: rgba(251, 191, 36, 0.1);
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  color: #4c2d06;
+}
+
+.note-dictation-bar.error {
+  background: rgba(251, 113, 133, 0.12);
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  color: #3b0714;
+}
+
+.note-dictation-state {
+  flex: 0 0 auto;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 9.5px;
+}
+
+.note-dictation-provider {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  font-size: 9px;
+  opacity: 0.9;
+}
+
+.note-dictation-partial {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-style: italic;
+  opacity: 0.75;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: currentColor;
+}
+
+/* Ensure dictation text is visually distinct when rendered as a decoration */
+.dictation-partial {
+  font-style: italic;
+  opacity: 0.6;
+}

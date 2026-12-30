@@ -355,6 +355,76 @@ class MockBridge {
         return { ok: false, error: { code: 'E_MIC_UNAVAILABLE', message: 'Mock bridge does not support audio capture.' } };
       case CORE_METHODS.audioRecordStop:
         return { ok: false, error: { code: 'E_NOT_FOUND', message: 'No recording is in progress.' } };
+      case CORE_METHODS.dictationStart:
+        return {
+          ok: true,
+          result: {
+            sessionId: `mock-session-${Date.now()}`,
+            recordingId: `mock-session-${Date.now()}`,
+            noteId: undefined,
+            anchorId: undefined,
+            providerId: 'groq',
+            modelId: 'whisper-large-v3',
+            language: undefined,
+            mode: 'chunked',
+            transcriptId: `mock-transcript-${Date.now()}`,
+            state: 'listening',
+            startedAt: new Date().toISOString(),
+          },
+        };
+      case CORE_METHODS.dictationStop:
+        return {
+          ok: true,
+          result: {
+            sessionId: `mock-session-${Date.now()}`,
+            recordingId: `mock-session-${Date.now()}`,
+            transcriptId: `mock-transcript-${Date.now()}`,
+            state: 'idle',
+            text: 'Mock dictation transcript text.',
+            segments: 1,
+            failedChunks: 0,
+            audioPreserved: true,
+            cancelled: false,
+            durationMs: 5000,
+            wavPath: '/mock/AINote/recordings/2026/12/mock-session.wav',
+          },
+        };
+      case CORE_METHODS.dictationCancel:
+        return {
+          ok: true,
+          result: {
+            sessionId: `mock-session-${Date.now()}`,
+            recordingId: `mock-session-${Date.now()}`,
+            state: 'idle',
+            text: '',
+            segments: 0,
+            failedChunks: 0,
+            audioPreserved: true,
+            cancelled: true,
+            durationMs: 2000,
+          },
+        };
+      case CORE_METHODS.recoveryList:
+        return { ok: true, result: { items: [] } };
+      case CORE_METHODS.recoveryResolve:
+        return {
+          ok: true,
+          result: {
+            recordingId: 'mock-recording',
+            action: 'recover',
+            recovered: true,
+            noteId: 'mock-note',
+            createdNote: true,
+            transcriptId: 'mock-transcript',
+            segmentCount: 1,
+            text: 'Mock recovered transcript text.',
+            providerId: 'groq',
+            modelId: 'whisper-large-v3',
+            language: 'en',
+            wavRepaired: false,
+            durationMs: 5000,
+          },
+        };
       case CORE_METHODS.providersSmoke:
         return { ok: true, result: { results: [], checkedAt: new Date().toISOString(), recordingDir: '/mock/AINote/recordings/spikes', logFile: '/mock/AINote/logs/core.log' } };
       default:

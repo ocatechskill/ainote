@@ -26,6 +26,7 @@ import {
   rmsToPercent,
   sleep,
 } from './lib/format';
+import { useDictation } from './lib/dictation/useDictation';
 import type { WindowMode } from './modes';
 import type {
   AppInfo,
@@ -41,6 +42,7 @@ import type {
   KeychainResult,
   LogEntry,
   LogKind,
+  Note,
   PingResult,
   ProviderSmokeResponse,
   RecordingView,
@@ -74,6 +76,30 @@ export default function App() {
   const [lastSummary, setLastSummary] = useState<AudioSummary | null>(null);
   const [audioError, setAudioError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+
+  // ------------------------------------------------------------------
+  // Dictation (1A-19)
+  // ------------------------------------------------------------------
+
+  const {
+    isActive: dictationIsActive,
+    start: startDictation,
+    stop: stopDictation,
+  } = useDictation({
+    onCreateNote: async (title) => {
+      const id = await createNoteDictation(title);
+      return id;
+    },
+  });
+
+  const createNoteDictation = useCallback(async (title: string): Promise<string> => {
+    const res = await request<{ note: Note }>('notes.create', {
+      title,
+      contentJson: JSON.stringify({ type: 'doc', content: [] }),
+      plainText: '',
+    });
+    return res.note.id;
+  }, []);
 
   const [keychainRunning, setKeychainRunning] = useState(false);
   const [keychainResult, setKeychainResult] = useState<KeychainResult | null>(null);
@@ -331,17 +357,14 @@ export default function App() {
   );
 
   const toggleDictation = useCallback(
-    async (source: TriggerSource) => {
-      if (startPromiseRef.current) {
-        await startPromiseRef.current;
-      }
-      if (recordingRef.current) {
-        await stopRecording(source);
+    async (_source: TriggerSource) => {
+      if (dictationIsActive) {
+        await stopDictation();
       } else {
-        await startRecording(0, source);
+        await startDictation();
       }
     },
-    [startRecording, stopRecording],
+    [dictationIsActive, startDictation, stopDictation],
   );
 
   const handleHotkeyTriggered = useCallback(
