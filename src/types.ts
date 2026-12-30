@@ -488,3 +488,8 @@ export interface DictationErrorEvent {
   providerId?: string;
   modelId?: string;
 }
+
+export interface DictationPartialEvent {
+  sessionId: string;
+  text: string;
+}

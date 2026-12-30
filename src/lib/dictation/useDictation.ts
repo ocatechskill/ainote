@@ -8,6 +8,7 @@ import type {
   DictationStateEvent,
   DictationFinalEvent,
   DictationErrorEvent,
+  DictationPartialEvent,
   DictationState,
 } from '../../types';
 
@@ -24,9 +25,11 @@ interface UseDictationOptions {
 
 interface UseDictationReturn {
   state: DictationState | null;
+  mode: string | null;
   providerId: string | null;
   modelId: string | null;
   text: string;
+  partialText: string;
   segments: number;
   failedChunks: number;
   error: string | null;
@@ -35,6 +38,7 @@ interface UseDictationReturn {
   cancelled: boolean;
   durationMs: number;
   isActive: boolean;
+  isStreaming: boolean;
   start: (input?: DictationStartInput) => Promise<void>;
   stop: () => Promise<void>;
   cancel: () => Promise<void>;
@@ -68,9 +72,11 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
   } = opts;
 
   const [state, setState] = useState<DictationState | null>(null);
+  const [mode, setMode] = useState<string | null>(null);
   const [providerId, setProviderId] = useState<string | null>(null);
   const [modelId, setModelId] = useState<string | null>(null);
   const [text, setText] = useState('');
+  const [partialText, setPartialText] = useState('');
   const [segments, setSegments] = useState(0);
   const [failedChunks, setFailedChunks] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +90,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
   const anchorIdRef = useRef<string | null>(null);
 
   const isActive = state !== null && state !== 'idle' && state !== 'error';
+  const isStreaming = mode === 'streaming';
 
   // ------------------------------------------------------------------
   // Event subscriptions
@@ -120,10 +127,17 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
       sessionIdRef.current = payload.sessionId;
     });
 
+    const offPartial = bridge.on('dictation.partial', (evt) => {
+      const payload = evt.payload as DictationPartialEvent;
+      setPartialText(payload.text);
+      sessionIdRef.current = payload.sessionId;
+    });
+
     return () => {
       offState();
       offFinal();
       offError();
+      offPartial();
     };
   }, [onInsertText]);
 
@@ -138,6 +152,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
       setAudioPreserved(false);
       setCancelled(false);
       setText('');
+      setPartialText('');
       setSegments(0);
       setFailedChunks(0);
 
@@ -179,6 +194,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
         });
 
         setState(out.state as DictationState);
+        setMode(out.mode ?? null);
         setProviderId(out.providerId);
         setModelId(out.modelId);
         sessionIdRef.current = out.sessionId;
@@ -233,6 +249,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
       });
 
       setState(out.state as DictationState);
+      setMode(null);
       setDurationMs(out.durationMs ?? 0);
       setAudioPreserved(!!out.audioPreserved);
       setCancelled(!!out.cancelled);
@@ -284,6 +301,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
       });
 
       setState(out.state as DictationState);
+      setMode(null);
       setCancelled(true);
       setAudioPreserved(!!out.audioPreserved);
       setError(out.error ?? null);
@@ -307,9 +325,11 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
 
   return {
     state,
+    mode,
     providerId,
     modelId,
     text,
+    partialText,
     segments,
     failedChunks,
     error,
@@ -318,6 +338,7 @@ export function useDictation(opts: UseDictationOptions = {}): UseDictationReturn
     cancelled,
     durationMs,
     isActive,
+    isStreaming,
     start,
     stop,
     cancel,

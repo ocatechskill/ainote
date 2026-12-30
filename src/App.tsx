@@ -86,6 +86,8 @@ export default function App() {
 
   const {
     isActive: dictationIsActive,
+    mode: dictationMode,
+    partialText: dictationPartialText,
     start: startDictation,
     stop: stopDictation,
   } = useDictation({
@@ -727,13 +729,13 @@ export default function App() {
             <button
               type="button"
               data-no-drag
-              className={`pill-rec ${recActive ? 'is-on' : ''}`}
+              className={`pill-rec ${recActive || dictationIsActive ? 'is-on' : ''}`}
               onClick={() => void toggleDictation('ui')}
               disabled={!coreOnline || recordingBusy}
-              aria-label={recActive ? 'Stop recording' : 'Start recording'}
-              title={recActive ? 'Stop & save WAV' : 'Start recording (manual stop)'}
+              aria-label={dictationIsActive ? 'Stop dictation' : 'Start dictation'}
+              title={dictationIsActive ? 'Stop dictation' : 'Start dictation'}
             >
-              {recActive ? <StopIcon size={14} /> : <RecordIcon size={16} />}
+              {dictationIsActive ? <StopIcon size={14} /> : <RecordIcon size={16} />}
             </button>
             <div
               className="pill-meter"
@@ -741,15 +743,25 @@ export default function App() {
               aria-label="Microphone input level"
               aria-valuemin={0}
               aria-valuemax={100}
-              aria-valuenow={recActive ? levelPct : 0}
+              aria-valuenow={(recActive || dictationIsActive) ? levelPct : 0}
             >
               <div
                 className="pill-meter-fill"
-                style={{ width: `${recActive ? Math.max(3, levelPct) : 0}%` }}
+                style={{ width: `${(recActive || dictationIsActive) ? Math.max(3, levelPct) : 0}%` }}
               />
             </div>
-            <span className={`pill-status ${recActive ? 'is-rec' : ''}`}>
-              {recActive ? formatTimer(elapsedMs) : coreOnline ? 'Ready' : coreState === 'offline' ? 'Offline' : '…'}
+            <span className={`pill-status ${(recActive || dictationIsActive) ? 'is-rec' : ''}`}>
+              {dictationIsActive
+                ? dictationMode === 'streaming'
+                  ? dictationPartialText || 'Transcribing…'
+                  : 'Listening…'
+                : recActive
+                  ? formatTimer(elapsedMs)
+                  : coreOnline
+                    ? 'Ready'
+                    : coreState === 'offline'
+                      ? 'Offline'
+                      : '…'}
             </span>
             <button
               type="button"

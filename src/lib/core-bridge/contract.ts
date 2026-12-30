@@ -456,6 +456,11 @@ export interface DictationErrorEvent {
   modelId?: string;
 }
 
+export interface DictationPartialEvent {
+  sessionId: string;
+  text: string;
+}
+
 export interface DictationStatusOutput {
   active: boolean;
   sessionId?: string;
@@ -780,6 +785,7 @@ export type CoreEventMap = {
   'dictation.state': DictationStateEvent;
   'dictation.final': DictationFinalEvent;
   'dictation.error': DictationErrorEvent;
+  'dictation.partial': DictationPartialEvent;
   'recovery.found': { count: number; items: RecoveryItem[] };
   'job.progress': FileTranscribeJobEvent;
   'job.done': FileTranscribeJobEvent;
@@ -861,6 +867,7 @@ export const CORE_EVENTS = {
   dictationState: 'dictation.state',
   dictationFinal: 'dictation.final',
   dictationError: 'dictation.error',
+  dictationPartial: 'dictation.partial',
   recoveryFound: 'recovery.found',
   jobProgress: 'job.progress',
   jobDone: 'job.done',
