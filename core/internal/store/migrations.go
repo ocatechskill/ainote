@@ -80,10 +80,63 @@ CREATE TABLE IF NOT EXISTS task_routing (
 CREATE INDEX IF NOT EXISTS idx_task_routing_provider_id ON task_routing(provider_id);
 `
 
+// Migration 0006: recordings, transcripts, and transcript segments.
+const migration0006Recordings = `
+CREATE TABLE IF NOT EXISTS recordings (
+	id            TEXT PRIMARY KEY,
+	note_id       TEXT DEFAULT NULL,
+	kind          TEXT NOT NULL DEFAULT 'mic',          -- 'mic' or 'import'
+	file_path     TEXT NOT NULL,
+	mime          TEXT NOT NULL DEFAULT 'audio/wav',
+	bytes         INTEGER NOT NULL DEFAULT 0,
+	duration_ms   INTEGER NOT NULL DEFAULT 0,
+	sample_rate   INTEGER NOT NULL DEFAULT 0,
+	channels      INTEGER NOT NULL DEFAULT 0,
+	status        TEXT NOT NULL DEFAULT 'recording',    -- recording, transcribing, ready, failed
+	provider_id   TEXT DEFAULT NULL,
+	model_id      TEXT DEFAULT NULL,
+	language      TEXT DEFAULT NULL,
+	error         TEXT DEFAULT NULL,
+	original_name TEXT DEFAULT NULL,
+	created_at    TEXT NOT NULL,
+	ended_at      TEXT DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recordings_note_id ON recordings(note_id);
+CREATE INDEX IF NOT EXISTS idx_recordings_status ON recordings(status);
+CREATE INDEX IF NOT EXISTS idx_recordings_created_at ON recordings(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS transcripts (
+	id            TEXT PRIMARY KEY,
+	recording_id  TEXT NOT NULL,
+	note_id       TEXT DEFAULT NULL,
+	provider_id   TEXT DEFAULT NULL,
+	model_id      TEXT DEFAULT NULL,
+	language      TEXT DEFAULT NULL,
+	status        TEXT NOT NULL DEFAULT 'pending',      -- pending, running, done, failed, cancelled
+	created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_transcripts_recording_id ON transcripts(recording_id);
+CREATE INDEX IF NOT EXISTS idx_transcripts_note_id ON transcripts(note_id);
+
+CREATE TABLE IF NOT EXISTS transcript_segments (
+	id            TEXT PRIMARY KEY,
+	transcript_id TEXT NOT NULL,
+	seq           INTEGER NOT NULL,
+	start_ms      INTEGER NOT NULL DEFAULT 0,
+	end_ms        INTEGER NOT NULL DEFAULT 0,
+	text          TEXT NOT NULL DEFAULT '',
+	is_final      INTEGER NOT NULL DEFAULT 0,
+	source        TEXT NOT NULL DEFAULT 'batch',        -- chunked, streaming, batch
+	created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_transcript_segments_transcript ON transcript_segments(transcript_id, seq);
+`
+
 func init() {
 	Register(Migration{ID: 1, Name: "0001_settings", Up: migration0001Settings})
 	Register(Migration{ID: 2, Name: "0002_notes", Up: migration0002Notes})
 	Register(Migration{ID: 3, Name: "0003_notes_fts", Up: migration0003FTS})
 	Register(Migration{ID: 4, Name: "0004_providers", Up: migration0004Providers})
 	Register(Migration{ID: 5, Name: "0005_task_routing", Up: migration0005TaskRouting})
+	Register(Migration{ID: 6, Name: "0006_recordings", Up: migration0006Recordings})
 }

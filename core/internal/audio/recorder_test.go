@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -249,6 +250,69 @@ func TestRecorderDeviceSelectionAndErrors(t *testing.T) {
 	}
 	if _, err := rec.Stop(); err != nil {
 		t.Fatalf("Stop: %v", err)
+	}
+}
+
+func TestRecorderStartWithOptions(t *testing.T) {
+	withFakeBackend(t, 8192)
+	dir := t.TempDir()
+
+	done := make(chan Summary, 1)
+	rec := NewRecorder(filepath.Join(dir, "unused"), Callbacks{
+		OnDone: func(s Summary) { done <- s },
+	})
+
+	// Explicit id + nested output path: the parent directories are created and
+	// the session id equals the supplied recording id.
+	const id = "11111111-2222-3333-4444-555555555555"
+	path := filepath.Join(dir, "2026", "12", id+".wav")
+	start, err := rec.StartWithOptions(StartOptions{ID: id, Path: path, DeviceID: "dev-9", MaxDuration: 120 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("StartWithOptions: %v", err)
+	}
+	if start.SessionID != id || start.Path != path || start.Device != "Fake Mic (dev-9)" {
+		t.Fatalf("unexpected start result: %+v", start)
+	}
+	if rec.ActiveSessionID() != id {
+		t.Fatalf("ActiveSessionID = %q, want %q", rec.ActiveSessionID(), id)
+	}
+
+	var summary Summary
+	select {
+	case summary = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("auto-stop did not finish in time")
+	}
+	if summary.SessionID != id || summary.Path != path || !summary.AutoStopped || !summary.WAVValid {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+	if _, err := ValidateWAV(path); err != nil {
+		t.Fatalf("ValidateWAV: %v", err)
+	}
+	// The default outDir must not have been touched when an explicit path is used.
+	if _, err := os.Stat(filepath.Join(dir, "unused")); !os.IsNotExist(err) {
+		t.Fatalf("default outDir should not be created for explicit paths, stat err=%v", err)
+	}
+
+	// Explicit id without a path still uses the default spike naming scheme.
+	start2, err := rec.StartWithOptions(StartOptions{ID: "abcdefgh-0000-0000-0000-000000000000"})
+	if err != nil {
+		t.Fatalf("StartWithOptions default path: %v", err)
+	}
+	if filepath.Dir(start2.Path) != filepath.Join(dir, "unused") {
+		t.Fatalf("default path dir = %q", filepath.Dir(start2.Path))
+	}
+	if base := filepath.Base(start2.Path); !strings.HasPrefix(base, "spike-") || !strings.HasSuffix(base, "abcdefgh.wav") {
+		t.Fatalf("default path base = %q", base)
+	}
+	if start2.SessionID != "abcdefgh-0000-0000-0000-000000000000" {
+		t.Fatalf("session id = %q", start2.SessionID)
+	}
+	if _, err := rec.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if _, err := ValidateWAV(start2.Path); err != nil {
+		t.Fatalf("ValidateWAV default path: %v", err)
 	}
 }
 

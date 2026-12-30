@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const AppName = "AINote"
@@ -42,6 +43,15 @@ func CoreLogFile() (string, error) {
 	return filepath.Join(dir, "core.log"), nil
 }
 
+// RecordingsDir holds user recordings and copied imports (recordings/YYYY/MM/<id>.wav).
+func RecordingsDir() (string, error) {
+	base, err := DataDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(base, "recordings"), nil
+}
+
 // SpikeRecordingsDir holds Phase 0 microphone test recordings.
 func SpikeRecordingsDir() (string, error) {
 	base, err := DataDir()
@@ -49,6 +59,15 @@ func SpikeRecordingsDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(base, "recordings", "spikes"), nil
+}
+
+// RecordingRelPath returns the year/month relative path (using forward slashes)
+// for a recording created at the given time, e.g. "2026/12/<id>.wav".
+func RecordingRelPath(id string, at time.Time) string {
+	if at.IsZero() {
+		at = time.Now()
+	}
+	return filepath.ToSlash(filepath.Join(at.Format("2006"), at.Format("01"), id+".wav"))
 }
 
 // EnsureDir creates dir with user-only permissions where supported.

@@ -40,6 +40,7 @@ export interface DeviceInfo {
 
 export interface AudioStart {
   sessionId: string;
+  recordingId?: string;
   path: string;
   device: string;
   sampleRate: number;

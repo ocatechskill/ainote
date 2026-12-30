@@ -672,7 +672,7 @@ Re-run onboarding from Settings. No local model download step exists.
 
 ### 1A.5 Dictation, Import, TTS UX
 
-- [ ] **1A-16 — Audio capture & recorder**
+- [x] **1A-16 — Audio capture & recorder** (done: `core/internal/recording` service wraps the WASAPI recorder; recordings table migration 0006 + `store.RecordingRepository`; files at `%APPDATA%\AINote\recordings\YYYY\MM\<recording-id>.wav`; metadata row created before capture and finalized on stop/auto-stop with WAV validation; device preference setting `audio.deviceId`; `audio.record.start/stop/status` + `recordings.list/get` handlers; `audio.devices` returns preferred device; level/done/error events; capture errors mark rows failed with partial audio preserved and keys redacted; recorder `StartWithOptions` + callbacks-before-done ordering; unit tests with fake engine/backend)
   - Device enumeration (`audio.devices`), device preference setting, WASAPI capture per Phase 0 ADR; convert/resample to 16 kHz mono PCM16 if device format differs; 20 ms frame loop; RMS level events throttled; write WAV (correct header sizes updated on stop and periodically flushed for recovery); graceful handling of device unplug/sleep.
   - Recorder tracks timestamps for chunks; recording file path under AppData; metadata row created; cleanup on failed start.
 - [ ] **1A-17 — Chunking, VAD & scheduler**

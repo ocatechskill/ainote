@@ -23,6 +23,7 @@ import (
 	"github.com/ainote/ainote/core/internal/paths"
 	"github.com/ainote/ainote/core/internal/providerconfig"
 	"github.com/ainote/ainote/core/internal/providers"
+	"github.com/ainote/ainote/core/internal/recording"
 	"github.com/ainote/ainote/core/internal/secrets"
 	"github.com/ainote/ainote/core/internal/settings"
 	"github.com/ainote/ainote/core/internal/store"
@@ -82,7 +83,7 @@ func run() error {
 	defer client.Close()
 	logging.Info("extension websocket connected; extensionId=%s", hs.NLExtensionID)
 
-	recDir, err := paths.SpikeRecordingsDir()
+	recDir, err := paths.RecordingsDir()
 	if err != nil {
 		return err
 	}
@@ -122,20 +123,13 @@ func run() error {
 
 	logging.Info("store opened path=%s", dbPath)
 
-	recorder := audio.NewRecorder(recDir, audio.Callbacks{
-		OnLevel: func(level audio.Level) {
-			_ = client.Emit("audio.level", level)
-		},
-		OnDone: func(summary audio.Summary) {
-			_ = client.Emit("audio.record.done", summary)
-		},
-		OnError: func(summary audio.Summary, message string) {
-			_ = client.Emit("audio.record.error", map[string]any{
-				"summary": summary,
-				"message": logging.Redact(message),
-			})
-		},
-	})
+	recordingSvc := recording.NewService(
+		store.NewRecordingRepository(db),
+		settingsSvc,
+		recDir,
+		func(event string, payload any) { _ = client.Emit(event, payload) },
+	)
+	recordingSvc.RegisterHandlers(router)
 
 	hotkeyManager := hotkeys.NewManager(func(action string) {
 		logging.Info("hotkey triggered action=%s", action)
@@ -154,7 +148,7 @@ func run() error {
 		}
 	}
 
-	registerHandlers(router, recorder, hotkeyManager, settingsSvc, notesRepo, providerCfgSvc, recDir)
+	registerHandlers(router, hotkeyManager, settingsSvc, notesRepo, providerCfgSvc, recDir)
 
 	_ = client.Emit("core.ready", map[string]any{
 		"coreVersion":  coreVersion,
@@ -183,7 +177,7 @@ func handleRequest(ctx context.Context, client *extension.Client, router *ipc.Ro
 	}
 }
 
-func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, notesRepo *store.NoteRepository, providerCfgSvc *providerconfig.Service, recordingDir string) {
+func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsSvc *settings.Service, notesRepo *store.NoteRepository, providerCfgSvc *providerconfig.Service, recordingDir string) {
 	router.Handle("app.ping", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
 		return map[string]any{
 			"pong":        true,
@@ -237,77 +231,12 @@ func registerHandlers(router *ipc.Router, recorder *audio.Recorder, hotkeysMgr *
 			logging.Warn("list capture devices failed: %s", msg)
 			return nil, ipc.Err(ipc.CodeMicUnavailable, "Could not list microphones: "+msg)
 		}
-		return map[string]any{"devices": devices}, nil
-	})
-
-	router.Handle("audio.record.start", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
-		// Omitted maxDurationMs defaults to a 30 s safety cap; an explicit 0 means
-		// "record until audio.record.stop is called".
-		var p struct {
-			MaxDurationMs *int64 `json:"maxDurationMs"`
-			DeviceID      string `json:"deviceId"`
+		// Preferred capture device setting (audio.deviceId); empty means default.
+		preferred := ""
+		if v, err := settingsSvc.Get(recording.SettingDeviceID); err == nil {
+			preferred = v
 		}
-		if len(params) > 0 && string(params) != "null" {
-			if err := json.Unmarshal(params, &p); err != nil {
-				return nil, ipc.Err(ipc.CodeBadRequest, "invalid audio.record.start parameters")
-			}
-		}
-		var maxDurationMs int64 = 30_000
-		if p.MaxDurationMs != nil {
-			maxDurationMs = *p.MaxDurationMs
-		}
-		if maxDurationMs < 0 || maxDurationMs > 3_600_000 || (maxDurationMs > 0 && maxDurationMs < 250) {
-			return nil, ipc.Err(ipc.CodeBadRequest, "maxDurationMs must be 0 (no auto-stop) or between 250 and 3600000")
-		}
-
-		start, err := recorder.StartOn(strings.TrimSpace(p.DeviceID), time.Duration(maxDurationMs)*time.Millisecond)
-		if err != nil {
-			msg := logging.Redact(err.Error())
-			logging.Warn("recording start failed: %s", msg)
-			if errors.Is(err, audio.ErrAlreadyRecording) {
-				return nil, ipc.Err(ipc.CodeConflict, "A recording is already in progress.")
-			}
-			lower := strings.ToLower(msg)
-			if strings.Contains(lower, "access is denied") || strings.Contains(lower, "permission") || strings.Contains(lower, "0x80070005") {
-				return nil, ipc.Err(ipc.CodeMicPermission, "Microphone access was denied. Check Windows privacy settings and allow microphone access for desktop apps.")
-			}
-			return nil, ipc.Err(ipc.CodeMicUnavailable, "Could not start microphone capture: "+msg)
-		}
-		logging.Info("recording started sessionId=%s device=%q path=%s", start.SessionID, start.Device, start.Path)
-		return map[string]any{
-			"sessionId":     start.SessionID,
-			"path":          start.Path,
-			"device":        start.Device,
-			"sampleRate":    start.SampleRate,
-			"channels":      start.Channels,
-			"maxDurationMs": maxDurationMs,
-		}, nil
-	})
-
-	router.Handle("audio.record.stop", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
-		summary, err := recorder.Stop()
-		if err != nil {
-			if errors.Is(err, audio.ErrNotRecording) {
-				return nil, ipc.Err(ipc.CodeNotFound, "No recording is in progress.")
-			}
-			msg := logging.Redact(err.Error())
-			logging.Warn("recording stopped with error sessionId=%s error=%s", summary.SessionID, msg)
-			return nil, ipc.ErrDetails(ipc.CodeMicUnavailable, "Recording stopped with an error; partial audio was preserved.", map[string]any{
-				"summary": summary,
-				"reason":  msg,
-			})
-		}
-		dataBytes, verifyErr := audio.ValidateWAV(summary.Path)
-		if verifyErr != nil {
-			logging.Warn("recording stopped but WAV validation failed sessionId=%s error=%v", summary.SessionID, verifyErr)
-			return nil, ipc.ErrDetails(ipc.CodeInternal, "Recording finished but the WAV file failed validation.", map[string]any{
-				"summary": summary,
-				"reason":  verifyErr.Error(),
-			})
-		}
-		logging.Info("recording stopped sessionId=%s durationMs=%d bytes=%d rmsAvg=%.4f rmsPeak=%.4f autoStopped=%v wavValid=%v",
-			summary.SessionID, summary.DurationMs, dataBytes, summary.RMSAverage, summary.RMSPeak, summary.AutoStopped, verifyErr == nil)
-		return summary, nil
+		return map[string]any{"devices": devices, "preferredDeviceId": preferred}, nil
 	})
 
 	router.Handle("providers.smoke", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {

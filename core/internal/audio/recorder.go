@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,6 +144,18 @@ type session struct {
 	err     error
 }
 
+// StartOptions configures a recording session.
+type StartOptions struct {
+	// ID is the recording id and is used as the session id. Empty generates a UUID.
+	ID string
+	// Path is the output WAV path. Empty writes <outDir>/spike-<timestamp>-<id8>.wav.
+	Path string
+	// DeviceID selects the capture endpoint. Empty selects the system default.
+	DeviceID string
+	// MaxDuration stops the recording automatically; 0 means no automatic stop.
+	MaxDuration time.Duration
+}
+
 // Start begins a recording on the default capture device, writing 16 kHz mono PCM16 WAV.
 // maxDuration of 0 means no automatic stop.
 func (r *Recorder) Start(maxDuration time.Duration) (StartResult, error) {
@@ -152,6 +165,12 @@ func (r *Recorder) Start(maxDuration time.Duration) (StartResult, error) {
 // StartOn begins a recording on the capture endpoint with the given device ID.
 // An empty deviceID selects the system default endpoint.
 func (r *Recorder) StartOn(deviceID string, maxDuration time.Duration) (StartResult, error) {
+	return r.StartWithOptions(StartOptions{DeviceID: deviceID, MaxDuration: maxDuration})
+}
+
+// StartWithOptions begins a recording with an explicit id, output path, device
+// and duration cap. It is the entry point used by the recording service.
+func (r *Recorder) StartWithOptions(opts StartOptions) (StartResult, error) {
 	r.mu.Lock()
 	if r.active != nil {
 		select {
@@ -164,13 +183,24 @@ func (r *Recorder) StartOn(deviceID string, maxDuration time.Duration) (StartRes
 	}
 	r.mu.Unlock()
 
-	if err := paths.EnsureDir(r.outDir); err != nil {
-		return StartResult{}, err
+	id := strings.TrimSpace(opts.ID)
+	if id == "" {
+		id = uuid.NewString()
 	}
+	path := strings.TrimSpace(opts.Path)
+	if path == "" {
+		if err := paths.EnsureDir(r.outDir); err != nil {
+			return StartResult{}, err
+		}
+		name := fmt.Sprintf("spike-%s-%s.wav", time.Now().Format("20060102-150405"), shortID(id))
+		path = filepath.Join(r.outDir, name)
+	} else {
+		if err := paths.EnsureDir(filepath.Dir(path)); err != nil {
+			return StartResult{}, err
+		}
+	}
+	maxDuration := opts.MaxDuration
 
-	id := uuid.NewString()
-	name := fmt.Sprintf("spike-%s-%s.wav", time.Now().Format("20060102-150405"), id[:8])
-	path := filepath.Join(r.outDir, name)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return StartResult{}, fmt.Errorf("create recording file: %w", err)
@@ -195,7 +225,7 @@ func (r *Recorder) StartOn(deviceID string, maxDuration time.Duration) (StartRes
 		cleanup()
 		return StartResult{}, errors.New("no audio backend configured")
 	}
-	stream, device, err := defaultBackend.Open(deviceID)
+	stream, device, err := defaultBackend.Open(opts.DeviceID)
 	if err != nil {
 		cleanup()
 		return StartResult{}, fmt.Errorf("open microphone: %w", err)
@@ -250,6 +280,14 @@ func (r *Recorder) Stop() (Summary, error) {
 	}
 	r.mu.Unlock()
 	return s.summary, s.err
+}
+
+// shortID returns up to the first 8 characters of id for default file names.
+func shortID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
 }
 
 // ActiveSessionID returns the current session id, or "" when idle.
@@ -373,14 +411,16 @@ loop:
 		EndedAt:         ended.UTC().Format(time.RFC3339Nano),
 	}
 	s.err = runErr
-	close(s.doneCh)
 
+	// Invoke callbacks before closing doneCh so Stop() only returns after
+	// event consumers (and metadata persistence) have observed the summary.
 	if s.rec.cbs.OnDone != nil {
 		s.rec.cbs.OnDone(s.summary)
 	}
 	if runErr != nil && s.rec.cbs.OnError != nil {
 		s.rec.cbs.OnError(s.summary, runErr.Error())
 	}
+	close(s.doneCh)
 }
 
 func pcmStats(b []byte) (sumSq float64, peak float64, frames int) {

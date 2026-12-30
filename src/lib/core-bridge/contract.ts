@@ -98,11 +98,71 @@ export interface DeviceInfo {
 
 export interface AudioStart {
   sessionId: string;
+  /** Equal to sessionId; the id of the recordings metadata row. */
+  recordingId: string;
   path: string;
   device: string;
   sampleRate: number;
   channels: number;
   maxDurationMs: number;
+}
+
+export interface AudioDevicesResponse {
+  devices: DeviceInfo[];
+  /** Preferred capture device from the audio.deviceId setting ('' = system default). */
+  preferredDeviceId?: string;
+}
+
+export interface ActiveRecording {
+  recordingId: string;
+  path: string;
+  device: string;
+  startedAt: string;
+  maxDurationMs: number;
+}
+
+export interface AudioRecordStatusResponse {
+  recording: ActiveRecording | null;
+}
+
+export type RecordingKind = 'mic' | 'import';
+export type RecordingStatus = 'recording' | 'transcribing' | 'ready' | 'failed';
+
+/** Row of the recordings table (captured or imported audio). */
+export interface Recording {
+  id: string;
+  noteId?: string;
+  kind: RecordingKind;
+  filePath: string;
+  mime: string;
+  bytes: number;
+  durationMs: number;
+  sampleRate: number;
+  channels: number;
+  status: RecordingStatus;
+  providerId?: string;
+  modelId?: string;
+  language?: string;
+  error?: string;
+  originalName?: string;
+  createdAt: string;
+  endedAt?: string;
+}
+
+export interface RecordingsListInput {
+  limit?: number;
+}
+
+export interface RecordingsListResponse {
+  recordings: Recording[];
+}
+
+export interface RecordingsGetInput {
+  recordingId: string;
+}
+
+export interface RecordingsGetResponse {
+  recording: Recording;
 }
 
 export interface AudioSummary {
@@ -514,6 +574,9 @@ export const CORE_METHODS = {
   audioDevices: 'audio.devices',
   audioRecordStart: 'audio.record.start',
   audioRecordStop: 'audio.record.stop',
+  audioRecordStatus: 'audio.record.status',
+  recordingsList: 'recordings.list',
+  recordingsGet: 'recordings.get',
   providersSmoke: 'providers.smoke',
   providersPresets: 'providers.presets',
   providersList: 'providers.list',
