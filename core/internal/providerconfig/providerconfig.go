@@ -327,6 +327,32 @@ func (s *Service) ListTaskRoutes() ([]TaskRoute, error) {
 	return routes, rows.Err()
 }
 
+// ProvidersForTask returns configured provider configs that support the given
+// capability (e.g. CapSTT, CapTTS, CapChat, CapSTTStreaming), filtered to
+// enabled providers that have an API key, in preset priority order.
+func (s *Service) ProvidersForTask(capability string) ([]ProviderConfig, error) {
+	configs, err := s.List()
+	if err != nil {
+		return nil, fmt.Errorf("list provider configs: %w", err)
+	}
+
+	var out []ProviderConfig
+	for _, p := range providercatalog.Presets() {
+		if !p.HasCapability(capability) {
+			continue
+		}
+		for _, c := range configs {
+			if c.ProviderID != p.ID {
+				continue
+			}
+			if c.IsEnabled && c.HasKey {
+				out = append(out, c)
+			}
+		}
+	}
+	return out, nil
+}
+
 // GetTaskRoute returns the routing default for a task type, or
 // ErrRouteNotFound when none is configured.
 func (s *Service) GetTaskRoute(task string) (*TaskRoute, error) {

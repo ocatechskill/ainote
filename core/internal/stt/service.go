@@ -10,9 +10,9 @@ import (
 	"github.com/ainote/ainote/core/internal/providerconfig"
 )
 
-// SupportedProviders lists the providers with batch STT adapters in 1A, in
-// the priority order used by the UI.
-var SupportedProviders = []string{"groq", "openrouter", "openai", "custom"}
+// SupportedProviders lists the providers with batch STT adapters, in the
+// priority order used by the UI.
+var SupportedProviders = []string{"groq", "openrouter", "openai", "deepgram", "elevenlabs", "custom"}
 
 // Service resolves STT adapters from provider configs and exposes provider
 // metadata over IPC. Adapters are created on demand so provider key/base URL

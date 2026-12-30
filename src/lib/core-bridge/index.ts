@@ -72,6 +72,7 @@ export type {
   ProviderSmokeResponse,
   ProviderConfig,
   ProviderPresetView,
+  ProviderForTaskResponse,
   CoreReadyPayload,
   HotkeyTriggeredPayload,
   CoreEventName,

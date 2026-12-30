@@ -555,13 +555,16 @@ func (s *Service) resolveProvider(providerOverride, modelOverride, languageOverr
 		return sttTarget{}, ipc.Err(ipc.CodeBadRequest, fmt.Sprintf("No speech-to-text model is set for provider %q.", providerID))
 	}
 
+	if s.stt == nil {
+		return sttTarget{}, ipc.Err(ipc.CodeInternal, "speech-to-text service is unavailable")
+	}
+
 	tr, err := s.stt.Adapter(providerID)
 	if err != nil {
 		code, msg := normalizeSTTError(err)
 		return sttTarget{}, ipc.Err(code, msg)
 	}
-	return sttTarget{ProviderID: providerID, ModelID: model, Language: strings.TrimSpace(languageOverride), Transcriber: tr}, nil
-}
+	return sttTarget{ProviderID: providerID, ModelID: model, Language: strings.TrimSpace(languageOverride), Transcriber: tr}, nil}
 
 func (s *Service) copyToRecordings(data []byte, fileName string) (string, error) {
 	if err := os.MkdirAll(s.recDir, 0o700); err != nil {

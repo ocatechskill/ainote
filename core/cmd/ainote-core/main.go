@@ -744,4 +744,23 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 		}
 		return map[string]any{"task": p.Task, "providerId": p.ProviderID}, nil
 	})
+
+	router.Handle("providers.fortask", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {
+		var p struct {
+			Capability string `json:"capability"` // e.g. "stt", "tts", "chat", "stt_streaming"
+		}
+		if len(params) > 0 && string(params) != "null" {
+			if err := json.Unmarshal(params, &p); err != nil {
+				return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.fortask parameters")
+			}
+		}
+		if strings.TrimSpace(p.Capability) == "" {
+			return nil, ipc.Err(ipc.CodeBadRequest, "capability is required")
+		}
+		configs, err := providerCfgSvc.ProvidersForTask(p.Capability)
+		if err != nil {
+			return nil, ipc.Err(ipc.CodeInternal, err.Error())
+		}
+		return map[string]any{"capability": p.Capability, "providers": configs}, nil
+	})
 }

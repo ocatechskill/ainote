@@ -315,6 +315,11 @@ export interface ProviderRoutesResponse {
   routes: TaskRoute[];
 }
 
+export interface ProviderForTaskResponse {
+  capability: string;
+  providers: ProviderConfig[];
+}
+
 export interface ProviderRouteSetResponse {
   task: string;
   providerId: string;
@@ -808,6 +813,7 @@ export const CORE_METHODS = {
   providersTest: 'providers.test',
   providersRoutes: 'providers.routes',
   providersRouteSet: 'providers.route.set',
+  providersForTask: 'providers.fortask',
   modelsList: 'models.list',
   modelsValidate: 'models.validate',
   modelsManualAdd: 'models.manual.add',

@@ -152,6 +152,24 @@ func LimitsFor(providerID string) Limits {
 			DefaultTimeoutMs: 90_000,
 			Note:             "Custom OpenAI-compatible endpoints may impose lower limits; 413/400 limit errors are mapped to E_FILE_TOO_LARGE.",
 		}
+	case "deepgram":
+		return Limits{
+			ProviderID:       "deepgram",
+			Transport:        TransportDeepgramRaw,
+			SupportedFormats: defaultFormats,
+			MaxUploadBytes:   100 << 20, // 100 MB
+			DefaultTimeoutMs: 300_000,   // 5 min for longer files
+			Note:             "Deepgram accepts raw audio via multipart /v1/listen; 100 MB upload limit.",
+		}
+	case "elevenlabs":
+		return Limits{
+			ProviderID:       "elevenlabs",
+			Transport:        TransportOpenAIMultipart,
+			SupportedFormats: []string{"wav", "mp3", "m4a", "flac", "ogg", "opus"},
+			MaxUploadBytes:   50 << 20, // 50 MB
+			DefaultTimeoutMs: 120_000,  // 2 min
+			Note:             "ElevenLabs speech-to-text via /v1/speech-to-text multipart; 50 MB upload limit.",
+		}
 	default:
 		return Limits{
 			ProviderID:       providerID,

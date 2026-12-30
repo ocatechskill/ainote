@@ -65,12 +65,12 @@ func TestResolveProviderUnsupported(t *testing.T) {
 	if _, err := db.Exec(`
 		INSERT INTO provider_configs (id, provider_id, base_url, chat_model, stt_model, tts_model, tts_voice,
 			is_enabled, has_key, key_hint, created_at, updated_at)
-		VALUES ('deepgram', 'deepgram', 'https://api.deepgram.com', NULL, 'nova-2', NULL, NULL, 1, 1, 'v3', datetime('now'), datetime('now'))
+		VALUES ('nonexistent', 'nonexistent', 'https://example.com', NULL, NULL, NULL, NULL, 1, 1, 'v3', datetime('now'), datetime('now'))
 	`); err != nil {
 		t.Fatalf("seed provider: %v", err)
 	}
 
-	_, err := svc.resolveProvider("deepgram", "", "")
+	_, err := svc.resolveProvider("nonexistent", "", "")
 	if err == nil {
 		t.Fatal("expected error for unsupported provider")
 	}
