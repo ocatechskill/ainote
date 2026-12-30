@@ -51,12 +51,21 @@ npm.cmd run neu -- run --disable-auto-reload
 | `npm.cmd run test` | Run UI unit tests (Vitest) |
 | `npm.cmd run test:e2e` | Run Playwright smoke tests |
 
+## Build scripts
+
+| Script | Purpose |
+|---|---|
+| `scripts\build-core.ps1` | Build Go core extension + spike CLI |
+| `scripts\package-beta.ps1` | Package a beta ZIP (AINote-win64.zip) for testers |
+
+Run `.\scripts\package-beta.ps1` to produce `AINote-<version>-win64.zip` containing `AINote.exe`, `resources.neu`, `extensions/ainote-core/ainote-core.exe`, and `README.md`.
+
 ## Project layout
 
 ```
 src/              React renderer (Vite -> resources/)
 core/             Go extension (ainote-core) + spike CLI
-scripts/          build-core.ps1, build-ui helpers, make-icons.ps1, cdp.mjs
+scripts/          build-core.ps1, package-beta.ps1, build-ui helpers, make-icons.ps1, cdp.mjs
 bin/              Neutralino binaries (committed)
 extensions/       Built Go extension output (gitignored)
 resources/        Built UI output (gitignored)

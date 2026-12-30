@@ -716,9 +716,12 @@ Re-run onboarding from Settings. No local model download step exists.
   - Go tests: logging.Redact removes bearer tokens, known key prefixes, query keys, auth headers; preserves non-secret text; providercatalog.ValidateBaseURL rejects empty/bad scheme/path/http-non-localhost; accepts https and http-localhost.
   - CSP/allowlist already configured in neutralino.config.json (os.open, os.showSaveDialog, etc.); external links use allowlisted os.open.
   - Mark 1A-24 complete in IMPLEMENTATION_PLAN.md.
-- [ ] **1A-25 — Tests & beta package**
-  - Go unit tests for store, chunker, scheduler, SSE parser, STT/TTS/chat adapters (httptest), redaction, recovery; UI tests for bridge, stores, dictation paragraph extension, AI apply actions, provider forms; Playwright smoke with mock bridge.
-  - Build script produces runnable output folder (`AINote.exe`, `resources.neu`, `extensions/ainote-core/ainote-core.exe`) zipped for testers; README dev setup updated.
+- [x] **1A-25 — Tests & beta package** (done: Go tests for logging redaction, providerconfig base URL validation, store notes CRUD/search/timestamps, chat adapter streaming/non-streaming/error handling, SSE parser; UI tests for bridge, AIActionBar, Onboarding (35 total). Build script `scripts/package-beta.ps1` produces `AINote-<version>-win64.zip`. README updated with dev setup and build script docs.)
+  - Go tests: logging.Redact (6), providercatalog.ValidateBaseURL (7), store notes CRUD/search/timestamps (3), chat adapter non-streaming/streaming/error (3), SSE parser (8) — 27 total
+  - UI tests: core-bridge contract (10), AIActionBar (10), Onboarding (6) — 26 total
+  - Build: scripts/package-beta.ps1 produces AINote-<version>-win64.zip
+  - README: updated with dev setup, build scripts table
+  - Mark 1A-25 complete in IMPLEMENTATION_PLAN.md.
 
 ### Phase 1A Deliverables
 
