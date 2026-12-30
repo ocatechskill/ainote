@@ -636,7 +636,7 @@ Re-run onboarding from Settings. No local model download step exists.
 
 ### 1A.3 Notes & Editor
 
-- [ ] **1A-08 — Notes persistence**
+- [x] **1A-08 — Notes persistence** (done: Go NoteRepository with CRUD + FTS, SQLite notes table, notes.list/get/create/update/delete/restore/search handlers)
   - SQLite migrations for notes/FTS; repository methods `list` (filters: all/pinned/archived/trash, sort updated desc, limit/offset), `get`, `create`, `update` with `baseRev`, `softDelete`, `restore`, `deletePermanent`, `search` (FTS + LIKE fallback for short queries), `export`.
   - FTS sync on create/update/delete; timestamps stored UTC milliseconds; tests for rev conflict and FTS.
 - [ ] **1A-09 — Editor foundation**
