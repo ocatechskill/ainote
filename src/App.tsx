@@ -4,6 +4,7 @@ import { app, computer, os, window as neuWindow } from '@neutralinojs/lib';
 import { onCoreEventNotification, request, type CoreEvent } from './core';
 import { WindowController } from './lib/window-controller';
 import { bridge } from './lib/core-bridge';
+import { NoteEditorPage } from './components/NoteEditorPage';
 import { AudioCard } from './components/AudioCard';
 import { CoreCard } from './components/CoreCard';
 import { EventLog } from './components/EventLog';
@@ -91,6 +92,7 @@ export default function App() {
   const [trayState, setTrayState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [solid, setSolid] = useState(false);
+  const [editingNote, setEditingNote] = useState(false);
 
   // ------------------------------------------------------------------
   // Logging and window controls
@@ -686,11 +688,34 @@ export default function App() {
             >
               <HideIcon />
             </button>
+            <button
+              type="button"
+              data-no-drag
+              className="icon-btn"
+              onClick={() => setEditingNote(true)}
+              title="Open note editor"
+              aria-label="Open note editor"
+            >
+              <span className="icon-text">Editor</span>
+            </button>
           </div>
         )}
       </header>
 
-      {!isPill ? (
+      {editingNote ? (
+        <div className="note-editor-view">
+          <NoteEditorPage />
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setEditingNote(false)}
+            title="Close editor"
+            aria-label="Close editor"
+          >
+            <span className="icon-text">← Back</span>
+          </button>
+        </div>
+      ) : isPill ? null : (
         <main className="content">
           <div className="grid">
             <div className="col">
@@ -756,7 +781,7 @@ export default function App() {
             Local-first · NeutralinoJS 6.11 · React 19 · Go core {info?.coreVersion ?? '0.1.0-phase1a'}
           </footer>
         </main>
-      ) : null}
+      )}
     </div>
   );
 }

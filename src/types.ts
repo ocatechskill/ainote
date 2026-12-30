@@ -149,3 +149,45 @@ export interface LogEntry {
   kind: LogKind;
   text: string;
 }
+
+// ----- Note types -----
+
+export interface Note {
+  id: string;
+  title: string;
+  contentJson: unknown;
+  plainText: string;
+  baseRev: number;
+  isPinned: boolean;
+  isArchived: boolean;
+  isTrashed: boolean;
+  dictationSessionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoteListItem {
+  id: string;
+  title: string;
+  plainText: string;
+  baseRev: number;
+  isPinned: boolean;
+  isArchived: boolean;
+  isTrashed: boolean;
+  dictationSessionId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoteFilter {
+  archived?: boolean;
+  trashed?: boolean;
+  pinned?: boolean;
+  search?: string;
+  limit?: number;
+  offset?: number;
+  sort?: string;
+  sortDesc?: boolean;
+}
+
+export type NotesView = 'all' | 'pinned' | 'archived' | 'trashed';

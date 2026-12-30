@@ -1,6 +1,7 @@
 export {
   CoreBridge,
   bridge,
+  request,
   type CoreBridgeOptions,
   type CoreEventListener,
   DEFAULT_OPTIONS,

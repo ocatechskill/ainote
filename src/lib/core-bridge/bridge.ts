@@ -367,3 +367,15 @@ class MockBridge {
 // construct its own CoreBridge with custom options.
 export const bridge = new CoreBridge();
 export { DEFAULT_OPTIONS };
+
+/**
+ * Standalone request helper that delegates to the default bridge instance.
+ * Convenient for modules that don't need their own CoreBridge instance.
+ */
+export async function request<T = unknown>(
+  method: CoreMethod | string,
+  params?: unknown,
+  opts?: { timeoutMs?: number }
+): Promise<T> {
+  return bridge.request<T>(method, params, opts);
+}

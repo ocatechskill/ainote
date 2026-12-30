@@ -639,7 +639,7 @@ Re-run onboarding from Settings. No local model download step exists.
 - [x] **1A-08 — Notes persistence** (done: Go NoteRepository with CRUD + FTS, SQLite notes table, notes.list/get/create/update/delete/restore/search handlers)
   - SQLite migrations for notes/FTS; repository methods `list` (filters: all/pinned/archived/trash, sort updated desc, limit/offset), `get`, `create`, `update` with `baseRev`, `softDelete`, `restore`, `deletePermanent`, `search` (FTS + LIKE fallback for short queries), `export`.
   - FTS sync on create/update/delete; timestamps stored UTC milliseconds; tests for rev conflict and FTS.
-- [ ] **1A-09 — Editor foundation**
+- [x] **1A-09 — Editor foundation** (done: TipTap editor with StarterKit/TaskList/Link/Placeholder, dictationSessionId attribute extension, transient partial decorations, 600ms debounce autosave, title input, NoteEditorPage integrated into App)
   - TipTap editor with StarterKit, TaskList/TaskItem, Link (protocol validation), Placeholder; title input; canonical JSON save + plain_text extraction; 600 ms debounce autosave, immediate flush on note switch/blur/hide/dictation stop; new-note creation and empty-note handling.
   - Custom paragraph attribute `dictationSessionId` (extension) with commands to insert/locate/clear; transient partial decoration keyed by session; dictation committed text appends with correct spacing/punctuation and is grouped into paragraphs on user stop only if needed (keep simple: one paragraph per session unless provider returns paragraph breaks; normalize whitespace).
   - Undo/redo preserved; applying remote/final text should not destroy typing history (use ProseMirror transactions; no full doc replacement while recording).
