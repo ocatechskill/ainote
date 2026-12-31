@@ -108,6 +108,13 @@ export default function App() {
     return res.note.id;
   }, []);
 
+  /** Create a new empty note and open it in the editor. */
+  const createNewNote = useCallback(() => {
+    void useNotesStore.getState().createNote('Untitled').catch(() => {
+      // Store records the error in notesError/activeNoteError.
+    });
+  }, []);
+
   const [keychainRunning, setKeychainRunning] = useState(false);
   const [keychainResult, setKeychainResult] = useState<KeychainResult | null>(null);
   const [keychainError, setKeychainError] = useState<string | null>(null);
@@ -407,10 +414,11 @@ export default function App() {
         void toggleDictation('hotkey', preferredDeviceId || undefined);
       } else if (payload.action === 'newNote') {
         void showWindow();
-        pushLog('info', 'New note requested by hotkey: window shown (document creation arrives in Phase 1A).');
+        createNewNote();
+        setEditingNote(false);
       }
     },
-    [pushLog, showWindow, toggleDictation],
+    [pushLog, showWindow, toggleDictation, createNewNote],
   );
 
   const runKeychainTest = useCallback(async () => {
@@ -663,7 +671,8 @@ export default function App() {
         case 'new-note':
           pushLog('info', 'Tray: New note.');
           void showWindow();
-          setEditingNote(true);
+          createNewNote();
+          setEditingNote(false);
           break;
         case 'pin':
           void togglePin();
@@ -687,7 +696,7 @@ export default function App() {
       window.removeEventListener('trayMenuItemClicked', onTrayClick);
       window.removeEventListener('windowClose', onWindowClose);
     };
-  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin, setEditingNote]);
+  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin, setEditingNote, createNewNote]);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -696,7 +705,14 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key === 'n' && !e.shiftKey && !e.altKey) {
         e.preventDefault();
         void showWindow();
-        setEditingNote(true);
+        createNewNote();
+        setEditingNote(false);
+        return;
+      }
+      // Ctrl/Cmd + Shift + D: toggle the hidden developer panel
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        setShowDeveloper((v) => !v);
         return;
       }
       // Ctrl/Cmd + S: save (flush autosave)
@@ -728,7 +744,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, applyMode, editingNote, exportOpen, pushLog, showWindow]);
+  }, [mode, applyMode, editingNote, exportOpen, pushLog, showWindow, createNewNote]);
 
   // ------------------------------------------------------------------
   // Render
@@ -750,7 +766,7 @@ export default function App() {
           {!isPill ? (
             <div className="brand-text">
               <span className="brand-name">AINote</span>
-              <span className="brand-tag">Phase 1A · Core Beta</span>
+              <span className="brand-tag">Notes &amp; Dictation</span>
             </div>
           ) : null}
         </div>
@@ -832,18 +848,8 @@ export default function App() {
               type="button"
               data-no-drag
               className="icon-btn"
-              onClick={() => setEditingNote(true)}
-              title="Open note editor"
-              aria-label="Open note editor"
-            >
-              <span className="icon-text">Editor</span>
-            </button>
-            <button
-              type="button"
-              data-no-drag
-              className="icon-btn"
               onClick={() => setShowSettings(true)}
-              title="Open settings"
+              title="Open settings and providers"
               aria-label="Open settings"
             >
               <span className="icon-text">Settings</span>
@@ -911,14 +917,6 @@ export default function App() {
             )}
             <span className="status-spacer" />
             <span className="status-hint">Ctrl+Alt+Space to dictate</span>
-            <button
-              type="button"
-              className="status-dev-toggle"
-              onClick={() => setShowDeveloper((v) => !v)}
-              title={showDeveloper ? 'Hide developer panel' : 'Show developer panel'}
-            >
-              {showDeveloper ? '▼ Dev' : '▶ Dev'}
-            </button>
           </div>
           {showDeveloper && (
             <div className="app-developer">
@@ -995,21 +993,25 @@ export default function App() {
       />
 
       {showOnboarding && onboardingCompleted === false && (
-        <Onboarding
-          coreOnline={coreOnline}
-          onComplete={() => {
-            setShowOnboarding(false);
-            setOnboardingCompleted(true);
-            pushLog('ok', 'Onboarding complete. Voice and AI features are ready.');
-          }}
-        />
+        <div className="app-overlay">
+          <Onboarding
+            coreOnline={coreOnline}
+            onComplete={() => {
+              setShowOnboarding(false);
+              setOnboardingCompleted(true);
+              pushLog('ok', 'Onboarding complete. Voice and AI features are ready.');
+            }}
+          />
+        </div>
       )}
 
       {showSettings && (
-        <SettingsPage
-          coreOnline={coreOnline}
-          onClose={() => setShowSettings(false)}
-        />
+        <div className="app-overlay">
+          <SettingsPage
+            coreOnline={coreOnline}
+            onClose={() => setShowSettings(false)}
+          />
+        </div>
       )}
     </div>
   );

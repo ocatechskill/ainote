@@ -634,10 +634,14 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 			STTModel   *string `json:"sttModel,omitempty"`
 			TTSModel   *string `json:"ttsModel,omitempty"`
 			TTSVoice   *string `json:"ttsVoice,omitempty"`
-			IsEnabled  bool    `json:"isEnabled"`
+			IsEnabled  *bool   `json:"isEnabled,omitempty"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, ipc.Err(ipc.CodeBadRequest, "invalid providers.create parameters")
+		}
+		isEnabled := true
+		if p.IsEnabled != nil {
+			isEnabled = *p.IsEnabled
 		}
 		cfg, err := providerCfgSvc.Create(providerconfig.CreateInput{
 			ProviderID: p.ProviderID,
@@ -647,7 +651,7 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 			STTModel:   p.STTModel,
 			TTSModel:   p.TTSModel,
 			TTSVoice:   p.TTSVoice,
-			IsEnabled:  p.IsEnabled,
+			IsEnabled:  isEnabled,
 		})
 		if err != nil {
 			return nil, ipc.Err(ipc.CodeInternal, err.Error())

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { request, type CoreError } from '../lib/core-bridge';
-import type { DeviceInfo } from '../types';
+import type { DeviceInfo, ProviderConfig, ProviderPresetView, TaskRoute } from '../types';
+import { ProvidersManagement } from './ProvidersManagement';
 
 interface SettingsPageProps {
   coreOnline: boolean;
@@ -226,7 +227,7 @@ export function SettingsPage({ coreOnline, onClose }: SettingsPageProps) {
               loading={loading}
             />
           )}
-          {tab === 'providers' && <ProvidersSettings />}
+          {tab === 'providers' && <ProvidersSettings coreOnline={coreOnline} />}
           {tab === 'privacy' && <SettingsPrivacy coreOnline={coreOnline} />}
           {tab === 'about' && <SettingsAbout />}
         </div>
@@ -403,21 +404,221 @@ function SettingsAudio({ coreOnline, devices, deviceId, onSave, saving, loading 
 }
 
 /* ------------------------------------------------------------------ */
-/* Providers settings (placeholder - delegates to ProvidersManagement) */
+/* Providers settings                                                 */
 /* ------------------------------------------------------------------ */
 
-function ProvidersSettings() {
+const ROUTING_TASKS = [
+  { task: 'chat', label: 'AI writing', capability: 'chat', modelKey: 'chatModels' },
+  { task: 'live_stt', label: 'Live dictation', capability: 'stt', modelKey: 'sttModels' },
+  { task: 'file_stt', label: 'File transcription', capability: 'stt', modelKey: 'sttModels' },
+  { task: 'tts', label: 'Read aloud (TTS)', capability: 'tts', modelKey: 'ttsModels' },
+] as const;
+
+function ProvidersSettings({ coreOnline }: { coreOnline: boolean }) {
+  const [routingVersion, setRoutingVersion] = useState(0);
   return (
-    <div className="settings-section">
-      <h2>Providers</h2>
-      <p className="settings-hint">
-        Manage API keys and provider configurations. API keys are stored in
-        the OS keychain and never appear in logs, SQLite, or the UI.
-      </p>
-      <p className="settings-muted">
-        Use the Providers card on the main screen to add, test, and remove
-        providers.
-      </p>
+    <>
+      <div className="settings-section">
+        <h2>Task routing</h2>
+        <p className="settings-hint">
+          Choose which configured provider and model handles each task. The
+          defaults are used by dictation, file transcription, read-aloud, and
+          AI writing actions.
+        </p>
+        <TaskRoutingSettings key={routingVersion} coreOnline={coreOnline} />
+      </div>
+
+      <div className="settings-section">
+        <h2>Provider accounts</h2>
+        <p className="settings-hint">
+          Add a provider, paste its API key, and pick the models it should use.
+          Keys are stored in the OS keychain and never appear in logs, SQLite,
+          or the UI.
+        </p>
+        <ProvidersManagement
+          coreOnline={coreOnline}
+          onChanged={() => setRoutingVersion((v) => v + 1)}
+        />
+      </div>
+    </>
+  );
+}
+
+function TaskRoutingSettings({ coreOnline }: { coreOnline: boolean }) {
+  const [presets, setPresets] = useState<ProviderPresetView[]>([]);
+  const [configs, setConfigs] = useState<ProviderConfig[]>([]);
+  const [routes, setRoutes] = useState<Record<string, TaskRoute>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [savingTask, setSavingTask] = useState<string | null>(null);
+  const [savedTask, setSavedTask] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [presetsRes, configsRes, routesRes] = await Promise.all([
+        request<{ presets: ProviderPresetView[] }>('providers.presets', undefined, { timeoutMs: 10_000 }),
+        request<{ configs: ProviderConfig[] }>('providers.list', undefined, { timeoutMs: 10_000 }),
+        request<{ routes: TaskRoute[] }>('providers.routes', undefined, { timeoutMs: 10_000 }),
+      ]);
+      setPresets(presetsRes.presets ?? []);
+      setConfigs(configsRes.configs ?? []);
+      const byTask: Record<string, TaskRoute> = {};
+      for (const r of routesRes.routes ?? []) {
+        byTask[r.task] = r;
+      }
+      setRoutes(byTask);
+    } catch (err) {
+      const ce = err as CoreError;
+      setError(ce?.message ?? 'Failed to load task routing');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const saveRoute = useCallback(
+    async (task: string, providerId: string, modelId?: string, voiceId?: string) => {
+      if (!providerId) return;
+      setSavingTask(task);
+      setSavedTask(null);
+      setError(null);
+      try {
+        await request(
+          'providers.route.set',
+          {
+            task,
+            providerId,
+            modelId: modelId || undefined,
+            voiceId: voiceId || undefined,
+          } as any,
+          { timeoutMs: 10_000 },
+        );
+        setRoutes((prev) => ({
+          ...prev,
+          [task]: { task, providerId, modelId: modelId || undefined, voiceId: voiceId || undefined },
+        }));
+        setSavedTask(task);
+      } catch (err) {
+        const ce = err as CoreError;
+        setError(ce?.message ?? 'Failed to save task route');
+      } finally {
+        setSavingTask(null);
+      }
+    },
+    [],
+  );
+
+  if (loading) {
+    return <div className="providers-loading">Loading routing…</div>;
+  }
+
+  const usableConfigs = configs.filter((c) => c.isEnabled && c.hasKey);
+  const configuredIds = new Set(usableConfigs.map((c) => c.providerId));
+
+  return (
+    <div className="task-routing">
+      {error && (
+        <div className="alert alert-error" role="alert">
+          {error}
+        </div>
+      )}
+      {ROUTING_TASKS.map(({ task, label, capability, modelKey }) => {
+        const current = routes[task];
+        const capablePresets = presets.filter(
+          (p) => configuredIds.has(p.id) && p.capabilities.includes(capability),
+        );
+        const selectedPreset = presets.find((p) => p.id === current?.providerId);
+        const models: string[] = selectedPreset?.[modelKey] ?? [];
+        const isTts = capability === 'tts';
+        const voices: string[] = isTts ? selectedPreset?.ttsVoices ?? [] : [];
+        const disabled = !coreOnline || savingTask === task;
+        const hasCurrent = !!current?.providerId && configuredIds.has(current.providerId);
+        return (
+          <div key={task} className="task-routing-row">
+            <div className="task-routing-label">
+              <span className="task-default-name">{label}</span>
+              <span className="task-routing-status">
+                {savingTask === task ? 'Saving…' : savedTask === task ? 'Saved' : ''}
+              </span>
+            </div>
+            <div className="task-routing-controls">
+              <select
+                className="settings-select"
+                aria-label={`${label} provider`}
+                value={hasCurrent ? current!.providerId : ''}
+                onChange={(e) => {
+                  const providerId = e.target.value;
+                  const preset = presets.find((p) => p.id === providerId);
+                  const defaultModel =
+                    preset?.[modelKey]?.[0] ?? undefined;
+                  void saveRoute(
+                    task,
+                    providerId,
+                    defaultModel,
+                    isTts ? preset?.ttsVoices?.[0] : undefined,
+                  );
+                }}
+                disabled={disabled || capablePresets.length === 0}
+              >
+                <option value="">
+                  {capablePresets.length === 0 ? 'No configured provider' : 'Select provider…'}
+                </option>
+                {capablePresets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                className="settings-select"
+                aria-label={`${label} model`}
+                value={current?.modelId ?? ''}
+                onChange={(e) =>
+                  void saveRoute(task, current?.providerId ?? '', e.target.value || undefined, current?.voiceId)
+                }
+                disabled={disabled || !hasCurrent}
+              >
+                <option value="">Provider default model</option>
+                {models.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+
+              {isTts && (
+                <select
+                  className="settings-select"
+                  aria-label={`${label} voice`}
+                  value={current?.voiceId ?? ''}
+                  onChange={(e) =>
+                    void saveRoute(task, current?.providerId ?? '', current?.modelId, e.target.value || undefined)
+                  }
+                  disabled={disabled || !hasCurrent}
+                >
+                  <option value="">Provider default voice</option>
+                  {voices.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            {capablePresets.length === 0 && (
+              <p className="settings-muted task-routing-empty">
+                Add and enable a {capability === 'chat' ? 'chat' : capability === 'stt' ? 'speech-to-text' : 'text-to-speech'} provider below to use {label.toLowerCase()}.
+              </p>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

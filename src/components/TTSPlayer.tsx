@@ -1,6 +1,8 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { useTTS } from '../lib/tts/useTTS';
+import { request } from '../lib/core-bridge';
+import type { ProviderConfig, ProviderPresetView } from '../types';
 import { PlayIcon, PauseIcon, StopIcon, DownloadIcon, CopyIcon } from './Icons';
 
 interface Props {
@@ -58,7 +60,96 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
   const [volume, setVolume] = useState(1);
   const [copyTimeout, setCopyTimeout] = useState<ReturnType<typeof setTimeout> | null>(null);
 
-  const canSynthesize = !disabled && !!text && !!providerId && !!modelId && !!voiceId;
+  // Provider/model/voice selection when the parent does not pin them.
+  const [ttsOptions, setTtsOptions] = useState<Array<{
+    id: string;
+    name: string;
+    models: string[];
+    voices: string[];
+  }>>([]);
+  const [selectedProvider, setSelectedProvider] = useState(providerId ?? '');
+  const [selectedModel, setSelectedModel] = useState(modelId ?? '');
+  const [selectedVoice, setSelectedVoice] = useState(voiceId ?? '');
+  const didInitTtsRef = useRef(false);
+
+  const effectiveProvider = providerId || selectedProvider;
+  const effectiveModel = modelId || selectedModel;
+  const effectiveVoice = voiceId || selectedVoice;
+
+  useEffect(() => {
+    if (providerId !== undefined || disabled) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [presetsRes, configsRes] = await Promise.all([
+          request<{ presets: ProviderPresetView[] }>('providers.presets', undefined, { timeoutMs: 10_000 }),
+          request<{ configs: ProviderConfig[] }>('providers.list', undefined, { timeoutMs: 10_000 }),
+        ]);
+        if (cancelled) return;
+        const presets = presetsRes?.presets ?? [];
+        const configs = configsRes?.configs ?? [];
+        const presetById = new Map(presets.map((p) => [p.id, p]));
+        const usable = configs.filter((c) => {
+          const preset = presetById.get(c.providerId);
+          return c.isEnabled && c.hasKey && !!preset?.capabilities.includes('tts');
+        });
+        const options = usable.map((c) => {
+          const preset = presetById.get(c.providerId);
+          return {
+            id: c.providerId,
+            name: preset?.name ?? c.providerId,
+            models: [c.ttsModel, ...(preset?.ttsModels ?? [])].filter(
+              (v, i, arr): v is string => !!v && arr.indexOf(v) === i,
+            ),
+            voices: [c.ttsVoice, ...(preset?.ttsVoices ?? [])].filter(
+              (v, i, arr): v is string => !!v && arr.indexOf(v) === i,
+            ),
+          };
+        });
+        setTtsOptions(options);
+        if (!didInitTtsRef.current && options.length > 0) {
+          didInitTtsRef.current = true;
+          let provider = options[0].id;
+          let model = '';
+          let voice = '';
+          try {
+            const routesRes = await request<{ routes: Array<{ task: string; providerId: string; modelId?: string; voiceId?: string }> }>(
+              'providers.routes',
+              undefined,
+              { timeoutMs: 10_000 },
+            );
+            if (cancelled) return;
+            const route = routesRes?.routes?.find((r) => r.task === 'tts');
+            if (route && options.some((o) => o.id === route.providerId)) {
+              provider = route.providerId;
+              model = route.modelId ?? '';
+              voice = route.voiceId ?? '';
+            }
+          } catch {
+            // Fall back to the first configured TTS provider.
+          }
+          const chosen = options.find((o) => o.id === provider) ?? options[0];
+          setSelectedProvider(chosen.id);
+          setSelectedModel(model || chosen.models[0] || '');
+          setSelectedVoice(voice || chosen.voices[0] || '');
+        }
+      } catch {
+        // Leave the selector empty; the empty state explains what is needed.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [providerId, disabled]);
+
+  const handleProviderSelect = useCallback((nextId: string) => {
+    const chosen = ttsOptions.find((o) => o.id === nextId);
+    setSelectedProvider(nextId);
+    setSelectedModel(chosen?.models[0] ?? '');
+    setSelectedVoice(chosen?.voices[0] ?? '');
+  }, [ttsOptions]);
+
+  const canSynthesize = !disabled && !!text && !!effectiveProvider && !!effectiveModel && !!effectiveVoice;
   const canPlay = !!assetId && !disabled;
 
   // Auto-play when synthesis completes.
@@ -74,14 +165,14 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
   const handleSynthesize = useCallback(async () => {
     if (!canSynthesize) return;
     await synthesize({
-      provider: providerId!,
-      model: modelId!,
-      voice: voiceId!,
+      provider: effectiveProvider,
+      model: effectiveModel,
+      voice: effectiveVoice,
       text: text!,
       format: DEFAULT_FORMAT,
       speed: DEFAULT_SPEED,
     });
-  }, [canSynthesize, synthesize, providerId, modelId, voiceId, text]);
+  }, [canSynthesize, synthesize, effectiveProvider, effectiveModel, effectiveVoice, text]);
 
   const handlePlayPause = useCallback(async () => {
     if (playing) {
@@ -131,12 +222,58 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
+  const selectedTtsOption = ttsOptions.find((o) => o.id === effectiveProvider);
+
   return (
     <section className={`card tts-player ${synthesizing ? 'is-loading' : ''}`} aria-label="Text-to-speech player">
       <div className="card-head">
         <h3>Read aloud</h3>
         {disabled && <span className="chip chip-warn">No TTS provider</span>}
       </div>
+
+      {providerId === undefined && ttsOptions.length > 0 && (
+        <div className="tts-provider-controls">
+          <select
+            className="tts-select"
+            aria-label="TTS provider"
+            value={effectiveProvider}
+            onChange={(e) => handleProviderSelect(e.target.value)}
+            disabled={synthesizing}
+          >
+            {ttsOptions.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </select>
+          <select
+            className="tts-select"
+            aria-label="TTS model"
+            value={effectiveModel}
+            onChange={(e) => setSelectedModel(e.target.value)}
+            disabled={synthesizing}
+          >
+            {(selectedTtsOption?.models ?? []).map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <select
+            className="tts-select"
+            aria-label="TTS voice"
+            value={effectiveVoice}
+            onChange={(e) => setSelectedVoice(e.target.value)}
+            disabled={synthesizing}
+          >
+            {(selectedTtsOption?.voices ?? []).map((v) => (
+              <option key={v} value={v}>
+                {v}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" role="alert">
@@ -155,8 +292,9 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
 
       {!canSynthesize && !disabled && !assetId ? (
         <div className="empty-state">
-          Configure a TTS provider (OpenAI, OpenRouter, Groq, or Custom) in Settings → Providers
-          to enable read-aloud.
+          {ttsOptions.length === 0
+            ? 'Configure a TTS provider (OpenAI, OpenRouter, Groq, ElevenLabs, Deepgram, or Custom) in Settings → Providers to enable read-aloud.'
+            : 'Add note text to enable read-aloud.'}
         </div>
       ) : null}
 

@@ -9,7 +9,7 @@ import {
   type AITemplatesResponse,
   type AIPromptTemplate,
 } from '../lib/core-bridge';
-import type { AIAction } from '../types';
+import type { AIAction, ProviderConfig, ProviderPresetView } from '../types';
 import { ModelSelector } from '../lib/editor/ModelSelector';
 
 export type AIScope = 'selection' | 'note';
@@ -111,6 +111,8 @@ export function AIActionBar({
   const [action, setAction] = useState<AIAction>('polish');
   const [provider, setProvider] = useState<string>('');
   const [model, setModel] = useState<string>('');
+  const [chatProviders, setChatProviders] = useState<Array<{ id: string; name: string }>>([]);
+  const didInitProvidersRef = useRef(false);
   const [language, setLanguage] = useState<string>('');
   const [scope, setScope] = useState<AIScope>('note');
   const [running, setRunning] = useState(false);
@@ -134,6 +136,72 @@ export function AIActionBar({
     }).catch(() => {
       // Templates are optional; fall back to built-ins.
     });
+  }, []);
+
+  // ------------------------------------------------------------------
+  // Load configured chat providers and the saved chat task route so the
+  // provider/model pickers are ready to use immediately.
+  // ------------------------------------------------------------------
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [presetsRes, configsRes] = await Promise.all([
+          request<{ presets: ProviderPresetView[] }>('providers.presets', undefined, { timeoutMs: 10_000 }),
+          request<{ configs: ProviderConfig[] }>('providers.list', undefined, { timeoutMs: 10_000 }),
+        ]);
+        if (cancelled) return;
+        const presets = presetsRes?.presets ?? [];
+        const configs = configsRes?.configs ?? [];
+        const presetById = new Map(presets.map((p) => [p.id, p]));
+        const usable = configs.filter((c) => {
+          const preset = presetById.get(c.providerId);
+          return c.isEnabled && c.hasKey && !!preset?.capabilities.includes('chat');
+        });
+        const list = usable.map((c) => ({
+          id: c.providerId,
+          name: presetById.get(c.providerId)?.name ?? c.providerId,
+        }));
+        setChatProviders(list);
+
+        if (!didInitProvidersRef.current && list.length > 0) {
+          didInitProvidersRef.current = true;
+          let initialProvider = '';
+          let initialModel = '';
+          try {
+            const routesRes = await request<{ routes: Array<{ task: string; providerId: string; modelId?: string }> }>(
+              'providers.routes',
+              undefined,
+              { timeoutMs: 10_000 },
+            );
+            if (cancelled) return;
+            const route = routesRes?.routes?.find((r) => r.task === 'chat');
+            if (route && list.some((p) => p.id === route.providerId)) {
+              initialProvider = route.providerId;
+              initialModel = route.modelId ?? '';
+            }
+          } catch {
+            // Task routing is optional here.
+          }
+          if (!initialProvider) {
+            initialProvider = list[0].id;
+          }
+          if (!initialModel) {
+            const cfg = usable.find((c) => c.providerId === initialProvider);
+            const preset = presetById.get(initialProvider);
+            initialModel = cfg?.chatModel || preset?.chatModels?.[0] || '';
+          }
+          setProvider(initialProvider);
+          setModel(initialModel);
+        }
+      } catch {
+        // Provider discovery is optional; the picker stays empty on failure.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // ------------------------------------------------------------------
@@ -339,9 +407,16 @@ export function AIActionBar({
           className="ai-select"
           value={provider}
           onChange={(e) => handleProviderChange(e.target.value)}
-          disabled={disabledState}
+          disabled={running}
         >
-          <option value="">Select provider…</option>
+          <option value="">
+            {chatProviders.length === 0 ? 'No chat provider configured' : 'Select provider…'}
+          </option>
+          {chatProviders.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
         </select>
       </div>
 

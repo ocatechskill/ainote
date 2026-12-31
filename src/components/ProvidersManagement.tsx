@@ -5,6 +5,8 @@ import type { ProviderConfig, ProviderPresetView } from '../types';
 
 export interface ProvidersManagementProps {
   coreOnline: boolean;
+  /** Called after a provider is added or removed so sibling routing UIs can refresh. */
+  onChanged?: () => void;
 }
 
 /**
@@ -12,7 +14,7 @@ export interface ProvidersManagementProps {
  * Paid, Custom), with configured providers shown as editable cards and
  * unconfigured providers as "Add" cards.
  */
-export function ProvidersManagement({ coreOnline }: ProvidersManagementProps) {
+export function ProvidersManagement({ coreOnline, onChanged }: ProvidersManagementProps) {
   const [presets, setPresets] = useState<ProviderPresetView[]>([]);
   const [configs, setConfigs] = useState<ProviderConfig[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,26 +43,39 @@ export function ProvidersManagement({ coreOnline }: ProvidersManagementProps) {
     void load();
   }, [load]);
 
-  const handleConfigure = useCallback(() => {
-    // Handled by ProviderCard's own editing state.
+  const refreshConfigs = useCallback(async () => {
+    try {
+      const configsRes = await request<{ configs: ProviderConfig[] }>('providers.list', undefined, {
+        timeoutMs: 10_000,
+      });
+      setConfigs(configsRes.configs ?? []);
+    } catch {
+      // Keep the current list if the refresh fails.
+    }
   }, []);
+
+  const handleConfigure = useCallback(() => {
+    // A provider was created in a ProviderCard; reload configs so the card
+    // switches to the configured state without reloading the whole panel.
+    void refreshConfigs().then(() => onChanged?.());
+  }, [refreshConfigs, onChanged]);
 
   const handleReconfigure = useCallback((config: ProviderConfig) => {
     setConfigs((prev) => prev.map((c) => (c.id === config.id ? config : c)));
-  }, []);
+    onChanged?.();
+  }, [onChanged]);
 
   const handleRemove = useCallback(async (id: string) => {
     setSaveError(null);
     try {
       await request('providers.delete', { id }, { timeoutMs: 10_000 } as any);
       setConfigs((prev) => prev.filter((c) => c.id !== id));
-      // Also remove from presets configured status.
-      setPresets((prev) => prev.map((p) => (p.id === id ? { ...p, configured: false } : p)));
+      onChanged?.();
     } catch (err) {
       const ce = err as CoreError;
       setSaveError(ce?.message ?? 'Remove failed');
     }
-  }, []);
+  }, [onChanged]);
 
   if (loading) {
     return (

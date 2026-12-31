@@ -142,6 +142,13 @@ CREATE TABLE IF NOT EXISTS transcript_segments (
 CREATE INDEX IF NOT EXISTS idx_transcript_segments_transcript ON transcript_segments(transcript_id, seq);
 `
 
+// Migration 0007: provider configs created before the default-enabled fix were
+// inserted with is_enabled=0 even though they hold a valid API key. Re-enable
+// those configs so they can be selected for tasks.
+const migration0007EnableConfiguredProviders = `
+UPDATE provider_configs SET is_enabled = 1 WHERE has_key = 1 AND is_enabled = 0;
+`
+
 func init() {
 	Register(Migration{ID: 1, Name: "0001_settings", Up: migration0001Settings})
 	Register(Migration{ID: 2, Name: "0002_notes", Up: migration0002Notes})
@@ -149,4 +156,5 @@ func init() {
 	Register(Migration{ID: 4, Name: "0004_providers", Up: migration0004Providers})
 	Register(Migration{ID: 5, Name: "0005_task_routing", Up: migration0005TaskRouting})
 	Register(Migration{ID: 6, Name: "0006_recordings", Up: migration0006Recordings})
+	Register(Migration{ID: 7, Name: "0007_enable_configured_providers", Up: migration0007EnableConfiguredProviders})
 }

@@ -26,17 +26,36 @@ export function ProviderCard({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<'ok' | 'error' | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(!!config);
+  const [editing, setEditing] = useState(false);
+  const [baseUrl, setBaseUrl] = useState(config?.baseUrl ?? preset.baseUrl ?? '');
   const [chatModel, setChatModel] = useState(config?.chatModel ?? '');
   const [sttModel, setSttModel] = useState(config?.sttModel ?? '');
   const [ttsModel, setTtsModel] = useState(config?.ttsModel ?? '');
   const [ttsVoice, setTtsVoice] = useState(config?.ttsVoice ?? '');
 
   const handleConfigure = useCallback(() => {
+    setBaseUrl(config?.baseUrl ?? preset.baseUrl ?? '');
+    setChatModel(config?.chatModel ?? '');
+    setSttModel(config?.sttModel ?? '');
+    setTtsModel(config?.ttsModel ?? '');
+    setTtsVoice(config?.ttsVoice ?? '');
+    setApiKey('');
     setEditing(true);
     setTestResult(null);
     setTestError(null);
-  }, []);
+  }, [config, preset]);
+
+  const handleCancel = useCallback(() => {
+    setEditing(false);
+    setApiKey('');
+    setTestResult(null);
+    setTestError(null);
+    setBaseUrl(config?.baseUrl ?? preset.baseUrl ?? '');
+    setChatModel(config?.chatModel ?? '');
+    setSttModel(config?.sttModel ?? '');
+    setTtsModel(config?.ttsModel ?? '');
+    setTtsVoice(config?.ttsVoice ?? '');
+  }, [config, preset]);
 
   const handleSave = useCallback(async () => {
     if (!preset) return;
@@ -44,28 +63,29 @@ export function ProviderCard({
     setTestResult(null);
     setTestError(null);
 
-    const baseUrl = preset.baseUrl || '';
+    const effectiveBaseUrl = (baseUrl || preset.baseUrl || '').trim();
     try {
       if (config) {
         await request('providers.update', {
           id: config.id,
           apiKey: apiKey || undefined,
-          baseUrl: baseUrl || undefined,
+          baseUrl: effectiveBaseUrl || undefined,
           chatModel: chatModel || undefined,
           sttModel: sttModel || undefined,
           ttsModel: ttsModel || undefined,
           ttsVoice: ttsVoice || undefined,
         } as any);
-        onReconfigure({ ...config, chatModel: chatModel || undefined, sttModel: sttModel || undefined, ttsModel: ttsModel || undefined, ttsVoice: ttsVoice || undefined });
+        onReconfigure({ ...config, baseUrl: effectiveBaseUrl, chatModel: chatModel || undefined, sttModel: sttModel || undefined, ttsModel: ttsModel || undefined, ttsVoice: ttsVoice || undefined });
       } else {
         await request('providers.create', {
           providerId: preset.id,
-          baseUrl,
+          baseUrl: effectiveBaseUrl,
           apiKey: apiKey || undefined,
           chatModel: chatModel || undefined,
           sttModel: sttModel || undefined,
           ttsModel: ttsModel || undefined,
           ttsVoice: ttsVoice || undefined,
+          isEnabled: true,
         } as any);
         onConfigure();
       }
@@ -76,7 +96,7 @@ export function ProviderCard({
       setTestError(ce?.message ?? 'Save failed');
       setTestResult('error');
     }
-  }, [config, preset, onConfigure, onReconfigure, apiKey, chatModel, sttModel, ttsModel, ttsVoice]);
+  }, [config, preset, onConfigure, onReconfigure, apiKey, baseUrl, chatModel, sttModel, ttsModel, ttsVoice]);
 
   const handleTest = useCallback(async () => {
     if (!config) return;
@@ -113,7 +133,7 @@ export function ProviderCard({
   }).join(' · ');
 
   return (
-    <div className="provider-card">
+    <div className={`provider-card ${editing ? 'is-editing' : ''}`}>
       <div className="provider-card-header">
         <div className="provider-card-info">
           <div className="provider-card-name">
@@ -124,7 +144,7 @@ export function ProviderCard({
           </div>
           <div className="provider-card-tier">{preset.tier}</div>
           <div className="provider-card-caps">{capabilityLabels}</div>
-          <div className="provider-card-url">{preset.baseUrl}</div>
+          <div className="provider-card-url">{config?.baseUrl || preset.baseUrl}</div>
           {configured && (config?.sttModel || config?.chatModel || config?.ttsModel) && (
             <div className="provider-card-models">
               {config?.chatModel && <span className="provider-model-tag">Chat: {config.chatModel}</span>}
@@ -188,8 +208,8 @@ export function ProviderCard({
                 type={showKey ? 'text' : 'password'}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-…"
-                disabled={testing || configured}
+                placeholder={configured ? 'Enter a new key to replace the stored one' : 'sk-…'}
+                disabled={testing}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -216,12 +236,16 @@ export function ProviderCard({
             <label className="provider-label">Base URL</label>
             <input
               type="text"
-              value={preset.baseUrl}
-              readOnly
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={preset.baseUrl}
               className="provider-url-input"
+              autoComplete="off"
+              spellCheck={false}
+              disabled={testing}
             />
             <p className="provider-field-hint">
-              Default endpoint for {preset.name}.
+              Default endpoint for {preset.name}. Change it for local or custom OpenAI-compatible servers.
             </p>
           </div>
 
@@ -336,12 +360,7 @@ export function ProviderCard({
             <button
               type="button"
               className="provider-btn provider-btn--outline"
-              onClick={() => {
-                setEditing(false);
-                setApiKey('');
-                setTestResult(null);
-                setTestError(null);
-              }}
+              onClick={handleCancel}
               disabled={testing}
             >
               Cancel

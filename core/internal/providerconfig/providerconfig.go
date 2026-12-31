@@ -220,6 +220,24 @@ func (s *Service) Update(id string, in UpdateInput) (*ProviderConfig, error) {
 		baseURL = *in.BaseURL
 	}
 
+	// Preserve model/voice fields when the caller does not supply them.
+	chatModel := existing.ChatModel
+	if in.ChatModel != nil {
+		chatModel = in.ChatModel
+	}
+	sttModel := existing.STTModel
+	if in.STTModel != nil {
+		sttModel = in.STTModel
+	}
+	ttsModel := existing.TTSModel
+	if in.TTSModel != nil {
+		ttsModel = in.TTSModel
+	}
+	ttsVoice := existing.TTSVoice
+	if in.TTSVoice != nil {
+		ttsVoice = in.TTSVoice
+	}
+
 	hasKey := existing.HasKey
 	keyHint := existing.KeyHint
 	if in.APIKey != nil {
@@ -245,7 +263,7 @@ func (s *Service) Update(id string, in UpdateInput) (*ProviderConfig, error) {
 		SET base_url = ?, chat_model = ?, stt_model = ?, tts_model = ?, tts_voice = ?,
 		    is_enabled = ?, has_key = ?, key_hint = ?, updated_at = ?
 		WHERE id = ?
-	`, baseURL, in.ChatModel, in.STTModel, in.TTSModel, in.TTSVoice,
+	`, baseURL, chatModel, sttModel, ttsModel, ttsVoice,
 		boolToInt(optionalBool(in.IsEnabled, existing.IsEnabled)),
 		boolToInt(hasKey), keyHint, now, id)
 	if err != nil {

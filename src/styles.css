@@ -3943,3 +3943,128 @@ input[type='range']::-moz-range-thumb {
   color: rgba(165, 180, 252, 0.9);
   white-space: nowrap;
 }
+
+/* ===== Settings / onboarding overlay ===== */
+
+.app {
+  position: relative;
+}
+
+.app-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 100% 0%, rgba(94, 234, 212, 0.1), transparent 55%),
+    radial-gradient(90% 70% at 0% 100%, rgba(167, 139, 250, 0.1), transparent 55%),
+    var(--panel-solid);
+}
+
+.app-overlay > .settings-page {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 960px;
+}
+
+.app-overlay > .onboarding {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 560px;
+}
+
+.settings-content .providers-tier-grid {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.providers-management {
+  padding: 0;
+}
+
+/* Task routing rows in Settings -> Providers */
+
+.task-routing {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.task-routing-row {
+  display: grid;
+  grid-template-columns: 130px 1fr;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+}
+
+.task-routing-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.task-routing-status {
+  font-size: 10px;
+  color: var(--accent);
+  min-height: 14px;
+}
+
+.task-routing-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.task-routing-controls .settings-select {
+  flex: 1 1 150px;
+  max-width: 240px;
+  min-width: 0;
+}
+
+.task-routing-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* TTS provider controls in the editor player */
+
+.tts-provider-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.tts-select {
+  flex: 1 1 110px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font-size: 10.5px;
+  font-family: var(--mono);
+  outline: none;
+}
+
+.tts-select:focus {
+  border-color: var(--accent);
+}
+
+.tts-select option {
+  background: #101827;
+  color: var(--text);
+}
+
