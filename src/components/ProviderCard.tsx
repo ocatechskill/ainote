@@ -5,7 +5,7 @@ import type { ProviderConfig, ProviderPreset } from '../types';
 export interface ProviderCardProps {
   preset: ProviderPreset;
   config: ProviderConfig | null;
-  onConfigure: () => void;
+  onConfigure: (config: ProviderConfig) => void;
   onReconfigure: (config: ProviderConfig) => void;
   onRemove: (id: string) => void;
 }
@@ -24,7 +24,9 @@ export function ProviderCard({
   const [apiKey, setApiKey] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<'ok' | 'error' | null>(null);
+  const [testMessage, setTestMessage] = useState<string | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [baseUrl, setBaseUrl] = useState(config?.baseUrl ?? preset.baseUrl ?? '');
@@ -42,6 +44,7 @@ export function ProviderCard({
     setApiKey('');
     setEditing(true);
     setTestResult(null);
+    setTestMessage(null);
     setTestError(null);
   }, [config, preset]);
 
@@ -49,6 +52,7 @@ export function ProviderCard({
     setEditing(false);
     setApiKey('');
     setTestResult(null);
+    setTestMessage(null);
     setTestError(null);
     setBaseUrl(config?.baseUrl ?? preset.baseUrl ?? '');
     setChatModel(config?.chatModel ?? '');
@@ -59,42 +63,61 @@ export function ProviderCard({
 
   const handleSave = useCallback(async () => {
     if (!preset) return;
-    setTesting(false);
+    setSaving(true);
     setTestResult(null);
+    setTestMessage(null);
     setTestError(null);
 
     const effectiveBaseUrl = (baseUrl || preset.baseUrl || '').trim();
     try {
+      let saved: ProviderConfig;
       if (config) {
-        await request('providers.update', {
-          id: config.id,
-          apiKey: apiKey || undefined,
-          baseUrl: effectiveBaseUrl || undefined,
-          chatModel: chatModel || undefined,
-          sttModel: sttModel || undefined,
-          ttsModel: ttsModel || undefined,
-          ttsVoice: ttsVoice || undefined,
-        } as any);
-        onReconfigure({ ...config, baseUrl: effectiveBaseUrl, chatModel: chatModel || undefined, sttModel: sttModel || undefined, ttsModel: ttsModel || undefined, ttsVoice: ttsVoice || undefined });
+        const res = await request<{ config: ProviderConfig }>(
+          'providers.update',
+          {
+            id: config.id,
+            apiKey: apiKey || undefined,
+            baseUrl: effectiveBaseUrl,
+            chatModel: chatModel || undefined,
+            sttModel: sttModel || undefined,
+            ttsModel: ttsModel || undefined,
+            ttsVoice: ttsVoice || undefined,
+          },
+          { timeoutMs: 10_000 },
+        );
+        saved = res.config;
+        onReconfigure(saved);
       } else {
-        await request('providers.create', {
-          providerId: preset.id,
-          baseUrl: effectiveBaseUrl,
-          apiKey: apiKey || undefined,
-          chatModel: chatModel || undefined,
-          sttModel: sttModel || undefined,
-          ttsModel: ttsModel || undefined,
-          ttsVoice: ttsVoice || undefined,
-          isEnabled: true,
-        } as any);
-        onConfigure();
+        const res = await request<{ config: ProviderConfig }>(
+          'providers.create',
+          {
+            providerId: preset.id,
+            baseUrl: effectiveBaseUrl,
+            apiKey: apiKey || undefined,
+            chatModel: chatModel || undefined,
+            sttModel: sttModel || undefined,
+            ttsModel: ttsModel || undefined,
+            ttsVoice: ttsVoice || undefined,
+            isEnabled: true,
+          },
+          { timeoutMs: 10_000 },
+        );
+        saved = res.config;
+        onConfigure(saved);
       }
+      setBaseUrl(saved.baseUrl ?? '');
+      setChatModel(saved.chatModel ?? '');
+      setSttModel(saved.sttModel ?? '');
+      setTtsModel(saved.ttsModel ?? '');
+      setTtsVoice(saved.ttsVoice ?? '');
       setEditing(false);
       setApiKey('');
     } catch (err) {
       const ce = err as CoreError;
       setTestError(ce?.message ?? 'Save failed');
       setTestResult('error');
+    } finally {
+      setSaving(false);
     }
   }, [config, preset, onConfigure, onReconfigure, apiKey, baseUrl, chatModel, sttModel, ttsModel, ttsVoice]);
 
@@ -102,10 +125,16 @@ export function ProviderCard({
     if (!config) return;
     setTesting(true);
     setTestResult(null);
+    setTestMessage(null);
     setTestError(null);
     try {
-      await request('providers.test', { id: config.id }, { timeoutMs: 15_000 } as any);
+      const res = await request<{ id: string; ok: boolean; message?: string }>(
+        'providers.test',
+        { id: config.id },
+        { timeoutMs: 15_000 },
+      );
       setTestResult('ok');
+      setTestMessage(res?.message ?? 'Connection OK');
     } catch (err) {
       const ce = err as CoreError;
       setTestResult('error');
@@ -114,6 +143,26 @@ export function ProviderCard({
       setTesting(false);
     }
   }, [config]);
+
+  const handleToggleEnabled = useCallback(async () => {
+    if (!config) return;
+    setSaving(true);
+    setTestError(null);
+    try {
+      const res = await request<{ config: ProviderConfig }>(
+        'providers.update',
+        { id: config.id, isEnabled: !config.isEnabled },
+        { timeoutMs: 10_000 },
+      );
+      onReconfigure(res.config);
+    } catch (err) {
+      const ce = err as CoreError;
+      setTestResult('error');
+      setTestError(ce?.message ?? 'Failed to update provider');
+    } finally {
+      setSaving(false);
+    }
+  }, [config, onReconfigure]);
 
   const handleRemove = useCallback(() => {
     if (config) {
@@ -138,7 +187,18 @@ export function ProviderCard({
         <div className="provider-card-info">
           <div className="provider-card-name">
             {preset.name}
-            {configured ? ' <span className="provider-badge configured">Configured</span>' : (
+            {configured ? (
+              <>
+                {' '}
+                <span className="provider-badge configured">Configured</span>
+                {!config?.isEnabled && (
+                  <>
+                    {' '}
+                    <span className="provider-badge unconfigured">Disabled</span>
+                  </>
+                )}
+              </>
+            ) : (
               <span className="provider-badge unconfigured">Not configured</span>
             )}
           </div>
@@ -161,7 +221,7 @@ export function ProviderCard({
                 type="button"
                 className="provider-btn provider-btn--outline"
                 onClick={handleConfigure}
-                disabled={testing}
+                disabled={testing || saving}
                 title="Edit provider"
               >
                 Edit
@@ -170,16 +230,25 @@ export function ProviderCard({
                 type="button"
                 className="provider-btn provider-btn--primary"
                 onClick={handleTest}
-                disabled={testing}
+                disabled={testing || saving}
                 title="Test connection"
               >
                 {testing ? 'Testing…' : 'Test'}
               </button>
               <button
                 type="button"
+                className="provider-btn provider-btn--outline"
+                onClick={handleToggleEnabled}
+                disabled={testing || saving}
+                title={config?.isEnabled ? 'Disable provider' : 'Enable provider'}
+              >
+                {config?.isEnabled ? 'Disable' : 'Enable'}
+              </button>
+              <button
+                type="button"
                 className="provider-btn provider-btn--danger"
                 onClick={handleRemove}
-                disabled={testing}
+                disabled={testing || saving}
                 title="Remove provider"
               >
                 Remove
@@ -190,7 +259,7 @@ export function ProviderCard({
               type="button"
               className="provider-btn provider-btn--primary"
               onClick={handleConfigure}
-              disabled={testing}
+              disabled={testing || saving}
               title="Add provider"
             >
               Add
@@ -209,7 +278,7 @@ export function ProviderCard({
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder={configured ? 'Enter a new key to replace the stored one' : 'sk-…'}
-                disabled={testing}
+                disabled={testing || saving}
                 autoComplete="off"
                 spellCheck={false}
               />
@@ -242,10 +311,12 @@ export function ProviderCard({
               className="provider-url-input"
               autoComplete="off"
               spellCheck={false}
-              disabled={testing}
+              disabled={testing || saving}
             />
             <p className="provider-field-hint">
-              Default endpoint for {preset.name}. Change it for local or custom OpenAI-compatible servers.
+              Default endpoint for {preset.name}. Include any API path prefix (for
+              example <code>/openai/v1</code> or <code>/api/v1</code>); request paths
+              are appended automatically. Leave blank to use the default.
             </p>
           </div>
 
@@ -361,7 +432,7 @@ export function ProviderCard({
               type="button"
               className="provider-btn provider-btn--outline"
               onClick={handleCancel}
-              disabled={testing}
+              disabled={testing || saving}
             >
               Cancel
             </button>
@@ -369,9 +440,9 @@ export function ProviderCard({
               type="button"
               className="provider-btn provider-btn--primary"
               onClick={handleSave}
-              disabled={testing || (!apiKey && !configured)}
+              disabled={testing || saving || (!apiKey && !configured)}
             >
-              {configured ? 'Save changes' : 'Add provider'}
+              {saving ? 'Saving…' : configured ? 'Save changes' : 'Add provider'}
             </button>
           </div>
         </div>
@@ -379,7 +450,7 @@ export function ProviderCard({
 
       {testResult === 'ok' && (
         <div className="provider-status provider-status--ok">
-          ✓ Connection OK
+          ✓ {testMessage || 'Connection OK'}
         </div>
       )}
       {testError && (

@@ -11,6 +11,7 @@ import {
 } from '../lib/core-bridge';
 import type { AIAction, ProviderConfig, ProviderPresetView } from '../types';
 import { ModelSelector } from '../lib/editor/ModelSelector';
+import { onProvidersChanged } from '../lib/provider-events';
 
 export type AIScope = 'selection' | 'note';
 
@@ -111,8 +112,9 @@ export function AIActionBar({
   const [action, setAction] = useState<AIAction>('polish');
   const [provider, setProvider] = useState<string>('');
   const [model, setModel] = useState<string>('');
-  const [chatProviders, setChatProviders] = useState<Array<{ id: string; name: string }>>([]);
-  const didInitProvidersRef = useRef(false);
+  const [chatProviders, setChatProviders] = useState<Array<{ id: string; name: string; models: string[] }>>([]);
+  const providerRef = useRef(provider);
+  const modelRef = useRef(model);
   const [language, setLanguage] = useState<string>('');
   const [scope, setScope] = useState<AIScope>('note');
   const [running, setRunning] = useState(false);
@@ -143,66 +145,83 @@ export function AIActionBar({
   // provider/model pickers are ready to use immediately.
   // ------------------------------------------------------------------
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const [presetsRes, configsRes] = await Promise.all([
-          request<{ presets: ProviderPresetView[] }>('providers.presets', undefined, { timeoutMs: 10_000 }),
-          request<{ configs: ProviderConfig[] }>('providers.list', undefined, { timeoutMs: 10_000 }),
-        ]);
-        if (cancelled) return;
-        const presets = presetsRes?.presets ?? [];
-        const configs = configsRes?.configs ?? [];
-        const presetById = new Map(presets.map((p) => [p.id, p]));
-        const usable = configs.filter((c) => {
-          const preset = presetById.get(c.providerId);
-          return c.isEnabled && c.hasKey && !!preset?.capabilities.includes('chat');
-        });
-        const list = usable.map((c) => ({
+  const loadChatProviders = useCallback(async () => {
+    try {
+      const [presetsRes, configsRes] = await Promise.all([
+        request<{ presets: ProviderPresetView[] }>('providers.presets', undefined, { timeoutMs: 10_000 }),
+        request<{ configs: ProviderConfig[] }>('providers.list', undefined, { timeoutMs: 10_000 }),
+      ]);
+      const presets = presetsRes?.presets ?? [];
+      const configs = configsRes?.configs ?? [];
+      const presetById = new Map(presets.map((p) => [p.id, p]));
+      const usable = configs.filter((c) => {
+        const preset = presetById.get(c.providerId);
+        return c.isEnabled && c.hasKey && !!preset?.capabilities.includes('chat');
+      });
+      const list = usable.map((c) => {
+        const preset = presetById.get(c.providerId);
+        const models = [c.chatModel, ...(preset?.chatModels ?? [])].filter(
+          (v, i, arr): v is string => !!v && arr.indexOf(v) === i,
+        );
+        return {
           id: c.providerId,
-          name: presetById.get(c.providerId)?.name ?? c.providerId,
-        }));
-        setChatProviders(list);
+          name: preset?.name ?? c.providerId,
+          models,
+        };
+      });
+      setChatProviders(list);
 
-        if (!didInitProvidersRef.current && list.length > 0) {
-          didInitProvidersRef.current = true;
-          let initialProvider = '';
-          let initialModel = '';
-          try {
-            const routesRes = await request<{ routes: Array<{ task: string; providerId: string; modelId?: string }> }>(
-              'providers.routes',
-              undefined,
-              { timeoutMs: 10_000 },
-            );
-            if (cancelled) return;
-            const route = routesRes?.routes?.find((r) => r.task === 'chat');
-            if (route && list.some((p) => p.id === route.providerId)) {
-              initialProvider = route.providerId;
-              initialModel = route.modelId ?? '';
-            }
-          } catch {
-            // Task routing is optional here.
-          }
-          if (!initialProvider) {
-            initialProvider = list[0].id;
-          }
-          if (!initialModel) {
-            const cfg = usable.find((c) => c.providerId === initialProvider);
-            const preset = presetById.get(initialProvider);
-            initialModel = cfg?.chatModel || preset?.chatModels?.[0] || '';
-          }
-          setProvider(initialProvider);
-          setModel(initialModel);
-        }
-      } catch {
-        // Provider discovery is optional; the picker stays empty on failure.
+      if (list.length === 0) {
+        providerRef.current = '';
+        modelRef.current = '';
+        setProvider('');
+        setModel('');
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
+
+      let nextProvider = providerRef.current;
+      let nextModel = modelRef.current;
+      if (!nextProvider || !list.some((p) => p.id === nextProvider)) {
+        nextProvider = list[0].id;
+        let routeModel = '';
+        try {
+          const routesRes = await request<{ routes: Array<{ task: string; providerId: string; modelId?: string }> }>(
+            'providers.routes',
+            undefined,
+            { timeoutMs: 10_000 },
+          );
+          const route = routesRes?.routes?.find((r) => r.task === 'chat');
+          if (route && list.some((p) => p.id === route.providerId)) {
+            nextProvider = route.providerId;
+            routeModel = route.modelId ?? '';
+          }
+        } catch {
+          // Task routing is optional here.
+        }
+        const chosen = list.find((p) => p.id === nextProvider) ?? list[0];
+        nextProvider = chosen.id;
+        nextModel = routeModel || chosen.models[0] || '';
+      } else if (!nextModel) {
+        const chosen = list.find((p) => p.id === nextProvider);
+        nextModel = chosen?.models[0] ?? '';
+      }
+      if (providerRef.current !== nextProvider || modelRef.current !== nextModel) {
+        providerRef.current = nextProvider;
+        modelRef.current = nextModel;
+        setProvider(nextProvider);
+        setModel(nextModel);
+      }
+    } catch {
+      // Provider discovery is optional; the picker stays empty on failure.
+    }
   }, []);
+
+  useEffect(() => {
+    void loadChatProviders();
+    return onProvidersChanged(() => {
+      void loadChatProviders();
+    });
+  }, [loadChatProviders]);
 
   // ------------------------------------------------------------------
   // Subscribe to AI streaming events from the core.
@@ -253,12 +272,17 @@ export function AIActionBar({
   }, []);
 
   const handleProviderChange = useCallback((next: string) => {
+    providerRef.current = next;
     setProvider(next);
-    setModel('');
+    const chosen = chatProviders.find((p) => p.id === next);
+    const nextModel = chosen?.models[0] ?? '';
+    modelRef.current = nextModel;
+    setModel(nextModel);
     setError(null);
-  }, []);
+  }, [chatProviders]);
 
   const handleModelChange = useCallback((next: string) => {
+    modelRef.current = next;
     setModel(next);
     setError(null);
   }, []);
@@ -427,7 +451,8 @@ export function AIActionBar({
           capability="chat"
           value={model}
           onChange={handleModelChange}
-          disabled={disabledState || !provider}
+          disabled={running || !provider}
+          suggestedModels={chatProviders.find((p) => p.id === provider)?.models ?? []}
         />
       </div>
 

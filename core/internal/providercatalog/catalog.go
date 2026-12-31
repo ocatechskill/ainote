@@ -179,8 +179,14 @@ func PresetsByTier(tier string) []Preset {
 
 // ValidateBaseURL checks that a base URL is well-formed. HTTP is only allowed
 // for localhost (custom local presets like Ollama/LM Studio/llama.cpp).
+//
+// A base URL may include a path prefix such as "/openai/v1", "/api/v1", or
+// "/v1beta/openai"; adapters append their endpoint paths (e.g.
+// "/chat/completions", "/models") to this base. Query strings and fragments
+// are rejected because endpoint paths are appended to the base URL.
 func ValidateBaseURL(raw string) error {
-	if strings.TrimSpace(raw) == "" {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
 		return fmt.Errorf("base URL is required")
 	}
 	u, err := url.Parse(raw)
@@ -190,14 +196,23 @@ func ValidateBaseURL(raw string) error {
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("base URL must use http or https scheme")
 	}
+	if u.Hostname() == "" {
+		return fmt.Errorf("base URL must include a host name")
+	}
+	if u.User != nil {
+		return fmt.Errorf("base URL must not include credentials; enter the API key separately")
+	}
 	if u.Scheme == "http" {
 		host := strings.ToLower(u.Hostname())
 		if host != "localhost" && host != "127.0.0.1" && !strings.HasSuffix(host, ".localhost") {
 			return fmt.Errorf("http base URL is only allowed for localhost (use https for remote endpoints)")
 		}
 	}
-	if u.Path != "" && u.Path != "/" {
-		return fmt.Errorf("base URL must not include a path (got %q); use the endpoint path in requests instead", u.Path)
+	if u.RawQuery != "" || u.ForceQuery {
+		return fmt.Errorf("base URL must not include a query string")
+	}
+	if u.Fragment != "" {
+		return fmt.Errorf("base URL must not include a fragment")
 	}
 	return nil
 }

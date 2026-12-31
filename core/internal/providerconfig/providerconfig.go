@@ -1,9 +1,11 @@
 package providerconfig
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ainote/ainote/core/internal/providercatalog"
@@ -157,7 +159,12 @@ func (s *Service) Create(in CreateInput) (*ProviderConfig, error) {
 	if preset == nil {
 		return nil, fmt.Errorf("unknown provider id: %s", in.ProviderID)
 	}
-	if err := providercatalog.ValidateBaseURL(in.BaseURL); err != nil {
+	baseURL := normalizeBaseURL(in.BaseURL)
+	if baseURL == "" {
+		// Fall back to the preset's default endpoint when none is supplied.
+		baseURL = normalizeBaseURL(preset.BaseURL)
+	}
+	if err := providercatalog.ValidateBaseURL(baseURL); err != nil {
 		return nil, err
 	}
 
@@ -183,7 +190,7 @@ func (s *Service) Create(in CreateInput) (*ProviderConfig, error) {
 		INSERT INTO provider_configs (id, provider_id, base_url, chat_model, stt_model, tts_model, tts_voice,
 		       is_enabled, has_key, key_hint, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`, id, in.ProviderID, in.BaseURL, in.ChatModel, in.STTModel, in.TTSModel, in.TTSVoice,
+	`, id, in.ProviderID, baseURL, in.ChatModel, in.STTModel, in.TTSModel, in.TTSVoice,
 		boolToInt(in.IsEnabled), boolToInt(in.APIKey != ""), keyHint, now, now)
 	if err != nil {
 		// Rollback keychain write on DB failure.
@@ -214,10 +221,17 @@ func (s *Service) Update(id string, in UpdateInput) (*ProviderConfig, error) {
 
 	baseURL := existing.BaseURL
 	if in.BaseURL != nil {
-		if err := providercatalog.ValidateBaseURL(*in.BaseURL); err != nil {
+		nextBaseURL := normalizeBaseURL(*in.BaseURL)
+		if nextBaseURL == "" {
+			// Empty means "reset to the preset default endpoint".
+			if preset := providercatalog.ByID(existing.ProviderID); preset != nil {
+				nextBaseURL = normalizeBaseURL(preset.BaseURL)
+			}
+		}
+		if err := providercatalog.ValidateBaseURL(nextBaseURL); err != nil {
 			return nil, err
 		}
-		baseURL = *in.BaseURL
+		baseURL = nextBaseURL
 	}
 
 	// Preserve model/voice fields when the caller does not supply them.
@@ -283,6 +297,9 @@ func (s *Service) Delete(id string) error {
 	if err != nil {
 		return fmt.Errorf("delete provider config: %w", err)
 	}
+	// Drop task routes that point at the removed provider so routing falls
+	// back to the next configured provider instead of failing later.
+	_, _ = s.db.Exec("DELETE FROM task_routing WHERE provider_id = ?", id)
 	return nil
 }
 
@@ -411,21 +428,28 @@ func (s *Service) SetTaskRoute(task, providerID string, modelID, voiceID *string
 	return nil
 }
 
-// TestConnection validates the provider config and returns a key hint on success.
-// It does not make a network call in this release; it verifies the key exists
-// in the keychain and the base URL is valid.
-func (s *Service) TestConnection(id string) error {
+// TestConnection checks that the provider is reachable and that the stored
+// API key is accepted. It performs an authenticated models-list request
+// against the provider's configured base URL. The returned message is safe to
+// show in the UI; API keys are never included.
+func (s *Service) TestConnection(ctx context.Context, id string) (string, error) {
 	c, err := s.Get(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !c.HasKey {
-		return errors.New("no API key configured")
+		return "", errors.New("no API key configured")
 	}
-	if _, err := secrets.Get(keyID(id)); err != nil {
-		return fmt.Errorf("API key not retrievable from keychain: %w", err)
+	apiKey, err := secrets.Get(keyID(id))
+	if err != nil {
+		return "", fmt.Errorf("API key not retrievable from keychain: %w", err)
 	}
-	return nil
+	return testProviderConnection(ctx, c, apiKey)
+}
+
+func normalizeBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	return strings.TrimRight(raw, "/")
 }
 
 // OptionalBool returns def when b is nil, otherwise *b.

@@ -533,9 +533,30 @@ function TaskRoutingSettings({ coreOnline }: { coreOnline: boolean }) {
           (p) => configuredIds.has(p.id) && p.capabilities.includes(capability),
         );
         const selectedPreset = presets.find((p) => p.id === current?.providerId);
-        const models: string[] = selectedPreset?.[modelKey] ?? [];
+        const selectedConfig = configs.find((c) => c.providerId === current?.providerId);
+        const configuredModel =
+          capability === 'chat'
+            ? selectedConfig?.chatModel
+            : capability === 'stt'
+              ? selectedConfig?.sttModel
+              : selectedConfig?.ttsModel;
+        const models: string[] = Array.from(
+          new Set(
+            [configuredModel, ...(selectedPreset?.[modelKey] ?? [])].filter(
+              (m): m is string => !!m,
+            ),
+          ),
+        );
         const isTts = capability === 'tts';
-        const voices: string[] = isTts ? selectedPreset?.ttsVoices ?? [] : [];
+        const voices: string[] = isTts
+          ? Array.from(
+              new Set(
+                [selectedConfig?.ttsVoice, ...(selectedPreset?.ttsVoices ?? [])].filter(
+                  (v): v is string => !!v,
+                ),
+              ),
+            )
+          : [];
         const disabled = !coreOnline || savingTask === task;
         const hasCurrent = !!current?.providerId && configuredIds.has(current.providerId);
         return (
@@ -554,14 +575,18 @@ function TaskRoutingSettings({ coreOnline }: { coreOnline: boolean }) {
                 onChange={(e) => {
                   const providerId = e.target.value;
                   const preset = presets.find((p) => p.id === providerId);
-                  const defaultModel =
-                    preset?.[modelKey]?.[0] ?? undefined;
-                  void saveRoute(
-                    task,
-                    providerId,
-                    defaultModel,
-                    isTts ? preset?.ttsVoices?.[0] : undefined,
-                  );
+                  const cfg = configs.find((c) => c.providerId === providerId);
+                  const configured =
+                    capability === 'chat'
+                      ? cfg?.chatModel
+                      : capability === 'stt'
+                        ? cfg?.sttModel
+                        : cfg?.ttsModel;
+                  const defaultModel = configured || preset?.[modelKey]?.[0] || undefined;
+                  const defaultVoice = isTts
+                    ? cfg?.ttsVoice || preset?.ttsVoices?.[0] || undefined
+                    : undefined;
+                  void saveRoute(task, providerId, defaultModel, defaultVoice);
                 }}
                 disabled={disabled || capablePresets.length === 0}
               >
@@ -584,7 +609,9 @@ function TaskRoutingSettings({ coreOnline }: { coreOnline: boolean }) {
                 }
                 disabled={disabled || !hasCurrent}
               >
-                <option value="">Provider default model</option>
+                <option value="">
+                  Provider default model{configuredModel ? ` (${configuredModel})` : ''}
+                </option>
                 {models.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -602,7 +629,9 @@ function TaskRoutingSettings({ coreOnline }: { coreOnline: boolean }) {
                   }
                   disabled={disabled || !hasCurrent}
                 >
-                  <option value="">Provider default voice</option>
+                  <option value="">
+                    Provider default voice{selectedConfig?.ttsVoice ? ` (${selectedConfig.ttsVoice})` : ''}
+                  </option>
                   {voices.map((v) => (
                     <option key={v} value={v}>
                       {v}

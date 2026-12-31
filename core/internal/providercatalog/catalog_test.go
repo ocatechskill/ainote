@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+var _ = errors.Is
+
 func TestValidateBaseURLRejectsEmpty(t *testing.T) {
 	err := ValidateBaseURL("")
 	if err == nil {
@@ -23,13 +25,61 @@ func TestValidateBaseURLRejectsBadScheme(t *testing.T) {
 	}
 }
 
-func TestValidateBaseURLRejectsPath(t *testing.T) {
-	err := ValidateBaseURL("https://example.com/v1")
-	if err == nil {
-		t.Fatal("expected error for base URL with path")
+func TestValidateBaseURLAcceptsPath(t *testing.T) {
+	for _, raw := range []string{
+		"https://example.com/v1",
+		"https://api.groq.com/openai/v1",
+		"https://openrouter.ai/api/v1",
+		"https://generativelanguage.googleapis.com/v1beta/openai",
+		"http://localhost:11434/v1",
+	} {
+		if err := ValidateBaseURL(raw); err != nil {
+			t.Errorf("expected base URL with path %q to be valid, got error: %v", raw, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "must not include a path") {
-		t.Errorf("unexpected error message: %s", err)
+}
+
+func TestValidateBaseURLRejectsQueryAndFragment(t *testing.T) {
+	for _, raw := range []string{
+		"https://example.com/v1?foo=bar",
+		"https://example.com/v1#frag",
+	} {
+		if err := ValidateBaseURL(raw); err == nil {
+			t.Errorf("expected error for base URL %q", raw)
+		}
+	}
+}
+
+func TestValidateBaseURLRejectsMissingHost(t *testing.T) {
+	for _, raw := range []string{
+		"https:///v1",
+		"https://",
+	} {
+		if err := ValidateBaseURL(raw); err == nil {
+			t.Errorf("expected error for base URL %q", raw)
+		}
+	}
+}
+
+func TestValidateBaseURLRejectsCredentials(t *testing.T) {
+	if err := ValidateBaseURL("https://user:pass@example.com/v1"); err == nil {
+		t.Fatal("expected error for base URL containing credentials")
+	}
+}
+
+func TestPresetBaseURLsAreValid(t *testing.T) {
+	for _, p := range Presets() {
+		if p.BaseURL == "" {
+			continue // custom preset is entered by the user
+		}
+		if err := ValidateBaseURL(p.BaseURL); err != nil {
+			t.Errorf("preset %s base URL %q is invalid: %v", p.ID, p.BaseURL, err)
+		}
+	}
+	for _, p := range LocalPresets() {
+		if err := ValidateBaseURL(p.BaseURL); err != nil {
+			t.Errorf("local preset %s base URL %q is invalid: %v", p.ID, p.BaseURL, err)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 
 import { useTTS } from '../lib/tts/useTTS';
 import { request } from '../lib/core-bridge';
+import { onProvidersChanged } from '../lib/provider-events';
 import type { ProviderConfig, ProviderPresetView } from '../types';
 import { PlayIcon, PauseIcon, StopIcon, DownloadIcon, CopyIcon } from './Icons';
 
@@ -70,11 +71,19 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
   const [selectedProvider, setSelectedProvider] = useState(providerId ?? '');
   const [selectedModel, setSelectedModel] = useState(modelId ?? '');
   const [selectedVoice, setSelectedVoice] = useState(voiceId ?? '');
-  const didInitTtsRef = useRef(false);
+  const [providersVersion, setProvidersVersion] = useState(0);
+  const providerRef = useRef(providerId ?? '');
+  const modelRef = useRef(modelId ?? '');
+  const voiceRef = useRef(voiceId ?? '');
 
   const effectiveProvider = providerId || selectedProvider;
   const effectiveModel = modelId || selectedModel;
   const effectiveVoice = voiceId || selectedVoice;
+
+  useEffect(() => {
+    if (providerId !== undefined || disabled) return;
+    return onProvidersChanged(() => setProvidersVersion((v) => v + 1));
+  }, [providerId, disabled]);
 
   useEffect(() => {
     if (providerId !== undefined || disabled) return;
@@ -107,11 +116,23 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
           };
         });
         setTtsOptions(options);
-        if (!didInitTtsRef.current && options.length > 0) {
-          didInitTtsRef.current = true;
-          let provider = options[0].id;
-          let model = '';
-          let voice = '';
+        if (options.length === 0) {
+          providerRef.current = '';
+          modelRef.current = '';
+          voiceRef.current = '';
+          setSelectedProvider('');
+          setSelectedModel('');
+          setSelectedVoice('');
+          return;
+        }
+
+        let nextProvider = providerRef.current;
+        let nextModel = modelRef.current;
+        let nextVoice = voiceRef.current;
+        if (!nextProvider || !options.some((o) => o.id === nextProvider)) {
+          nextProvider = options[0].id;
+          let routeModel = '';
+          let routeVoice = '';
           try {
             const routesRes = await request<{ routes: Array<{ task: string; providerId: string; modelId?: string; voiceId?: string }> }>(
               'providers.routes',
@@ -121,17 +142,37 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
             if (cancelled) return;
             const route = routesRes?.routes?.find((r) => r.task === 'tts');
             if (route && options.some((o) => o.id === route.providerId)) {
-              provider = route.providerId;
-              model = route.modelId ?? '';
-              voice = route.voiceId ?? '';
+              nextProvider = route.providerId;
+              routeModel = route.modelId ?? '';
+              routeVoice = route.voiceId ?? '';
             }
           } catch {
             // Fall back to the first configured TTS provider.
           }
-          const chosen = options.find((o) => o.id === provider) ?? options[0];
-          setSelectedProvider(chosen.id);
-          setSelectedModel(model || chosen.models[0] || '');
-          setSelectedVoice(voice || chosen.voices[0] || '');
+          const chosen = options.find((o) => o.id === nextProvider) ?? options[0];
+          nextProvider = chosen.id;
+          nextModel = routeModel || chosen.models[0] || '';
+          nextVoice = routeVoice || chosen.voices[0] || '';
+        } else {
+          const chosen = options.find((o) => o.id === nextProvider)!;
+          if (!nextModel || !chosen.models.includes(nextModel)) {
+            nextModel = chosen.models[0] || '';
+          }
+          if (!nextVoice || !chosen.voices.includes(nextVoice)) {
+            nextVoice = chosen.voices[0] || '';
+          }
+        }
+        if (
+          providerRef.current !== nextProvider ||
+          modelRef.current !== nextModel ||
+          voiceRef.current !== nextVoice
+        ) {
+          providerRef.current = nextProvider;
+          modelRef.current = nextModel;
+          voiceRef.current = nextVoice;
+          setSelectedProvider(nextProvider);
+          setSelectedModel(nextModel);
+          setSelectedVoice(nextVoice);
         }
       } catch {
         // Leave the selector empty; the empty state explains what is needed.
@@ -140,13 +181,18 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
     return () => {
       cancelled = true;
     };
-  }, [providerId, disabled]);
+  }, [providerId, disabled, providersVersion]);
 
   const handleProviderSelect = useCallback((nextId: string) => {
     const chosen = ttsOptions.find((o) => o.id === nextId);
+    const nextModel = chosen?.models[0] ?? '';
+    const nextVoice = chosen?.voices[0] ?? '';
+    providerRef.current = nextId;
+    modelRef.current = nextModel;
+    voiceRef.current = nextVoice;
     setSelectedProvider(nextId);
-    setSelectedModel(chosen?.models[0] ?? '');
-    setSelectedVoice(chosen?.voices[0] ?? '');
+    setSelectedModel(nextModel);
+    setSelectedVoice(nextVoice);
   }, [ttsOptions]);
 
   const canSynthesize = !disabled && !!text && !!effectiveProvider && !!effectiveModel && !!effectiveVoice;
@@ -250,7 +296,10 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
             className="tts-select"
             aria-label="TTS model"
             value={effectiveModel}
-            onChange={(e) => setSelectedModel(e.target.value)}
+            onChange={(e) => {
+              modelRef.current = e.target.value;
+              setSelectedModel(e.target.value);
+            }}
             disabled={synthesizing}
           >
             {(selectedTtsOption?.models ?? []).map((m) => (
@@ -263,7 +312,10 @@ export const TTSPlayer = forwardRef<TTSPlayerHandle, Props>(({
             className="tts-select"
             aria-label="TTS voice"
             value={effectiveVoice}
-            onChange={(e) => setSelectedVoice(e.target.value)}
+            onChange={(e) => {
+              voiceRef.current = e.target.value;
+              setSelectedVoice(e.target.value);
+            }}
             disabled={synthesizing}
           >
             {(selectedTtsOption?.voices ?? []).map((v) => (

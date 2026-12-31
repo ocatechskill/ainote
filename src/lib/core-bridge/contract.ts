@@ -305,6 +305,7 @@ export interface ProviderConfigDeleteResponse {
 export interface ProviderTestResponse {
   id: string;
   ok: boolean;
+  message?: string;
 }
 
 export interface ProviderPresetsResponse {

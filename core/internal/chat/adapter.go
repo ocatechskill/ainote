@@ -105,10 +105,11 @@ func NewOpenAIChatAdapter(providerID string, cfg providerconfig.ProviderConfig, 
 	authHeader := "Authorization"
 	authScheme := "Bearer"
 	if preset != nil {
-		authHeader = preset.AuthHeader
-		authScheme = preset.AuthScheme
-		if authScheme == "" {
-			authScheme = "Bearer"
+		if preset.AuthHeader != "" {
+			authHeader = preset.AuthHeader
+			// An explicit empty AuthScheme means the key is sent raw in the
+			// header (e.g. Gemini's x-goog-api-key), not prefixed with Bearer.
+			authScheme = preset.AuthScheme
 		}
 	}
 	if cfg.BaseURL != "" {

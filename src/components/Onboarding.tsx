@@ -8,6 +8,7 @@ import {
   type ProviderPresetView,
   type ProviderConfig,
 } from '../lib/core-bridge';
+import { notifyProvidersChanged } from '../lib/provider-events';
 import {
   OnboardingStep,
   OnboardingTaskDefault,
@@ -219,6 +220,7 @@ export function Onboarding({ coreOnline, onComplete }: Props) {
         timeoutMs: 10_000,
       });
       setConfigs(configsRes.configs ?? []);
+      notifyProvidersChanged();
 
       setAddingProvider(null);
       setApiKey('');
@@ -259,6 +261,36 @@ export function Onboarding({ coreOnline, onComplete }: Props) {
 
   const getPresetForProvider = (providerId: string): ProviderPresetView | undefined =>
     presets.find((p) => p.id === providerId);
+
+  const getConfigForProvider = (providerId: string): ProviderConfig | undefined =>
+    configs.find((c) => c.providerId === providerId);
+
+  const getTaskCapability = (task: string): 'chat' | 'stt' | 'tts' => {
+    if (task === 'chat') return 'chat';
+    if (task === 'tts') return 'tts';
+    return 'stt';
+  };
+
+  const getTaskModels = (task: string, providerId: string): string[] => {
+    const cap = getTaskCapability(task);
+    const preset = getPresetForProvider(providerId);
+    const cfg = getConfigForProvider(providerId);
+    const configured =
+      cap === 'chat' ? cfg?.chatModel : cap === 'tts' ? cfg?.ttsModel : cfg?.sttModel;
+    const presetModels =
+      cap === 'chat' ? preset?.chatModels : cap === 'tts' ? preset?.ttsModels : preset?.sttModels;
+    return Array.from(
+      new Set([configured, ...(presetModels ?? [])].filter((v): v is string => !!v)),
+    );
+  };
+
+  const getTaskVoices = (providerId: string): string[] => {
+    const preset = getPresetForProvider(providerId);
+    const cfg = getConfigForProvider(providerId);
+    return Array.from(
+      new Set([cfg?.ttsVoice, ...(preset?.ttsVoices ?? [])].filter((v): v is string => !!v)),
+    );
+  };
 
   const getCapableProviders = (capability: string) =>
     presets.filter(
@@ -635,7 +667,7 @@ export function Onboarding({ coreOnline, onComplete }: Props) {
                         disabled={!coreOnline}
                       >
                         <option value="">Default model</option>
-                        {getPresetForProvider(current.providerId)?.sttModels?.map((m: string) => (
+                        {getTaskModels(task, current.providerId).map((m: string) => (
                           <option key={m} value={m}>
                             {m}
                           </option>
@@ -648,7 +680,7 @@ export function Onboarding({ coreOnline, onComplete }: Props) {
                           disabled={!coreOnline}
                         >
                           <option value="">Default voice</option>
-                          {getPresetForProvider(current.providerId)?.ttsVoices?.map((v: string) => (
+                          {getTaskVoices(current.providerId).map((v: string) => (
                             <option key={v} value={v}>
                               {v}
                             </option>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { request, type CoreError } from '../lib/core-bridge';
+import { notifyProvidersChanged } from '../lib/provider-events';
 import { ProviderCard } from './ProviderCard';
 import type { ProviderConfig, ProviderPresetView } from '../types';
 
@@ -43,34 +44,32 @@ export function ProvidersManagement({ coreOnline, onChanged }: ProvidersManageme
     void load();
   }, [load]);
 
-  const refreshConfigs = useCallback(async () => {
-    try {
-      const configsRes = await request<{ configs: ProviderConfig[] }>('providers.list', undefined, {
-        timeoutMs: 10_000,
-      });
-      setConfigs(configsRes.configs ?? []);
-    } catch {
-      // Keep the current list if the refresh fails.
-    }
-  }, []);
-
-  const handleConfigure = useCallback(() => {
-    // A provider was created in a ProviderCard; reload configs so the card
-    // switches to the configured state without reloading the whole panel.
-    void refreshConfigs().then(() => onChanged?.());
-  }, [refreshConfigs, onChanged]);
+  const handleConfigure = useCallback((config: ProviderConfig) => {
+    // A provider was created in a ProviderCard; use the saved config returned
+    // by the core so the card switches to the configured state immediately.
+    setConfigs((prev) => {
+      if (prev.some((c) => c.id === config.id)) {
+        return prev.map((c) => (c.id === config.id ? config : c));
+      }
+      return [config, ...prev];
+    });
+    onChanged?.();
+    notifyProvidersChanged();
+  }, [onChanged]);
 
   const handleReconfigure = useCallback((config: ProviderConfig) => {
     setConfigs((prev) => prev.map((c) => (c.id === config.id ? config : c)));
     onChanged?.();
+    notifyProvidersChanged();
   }, [onChanged]);
 
   const handleRemove = useCallback(async (id: string) => {
     setSaveError(null);
     try {
-      await request('providers.delete', { id }, { timeoutMs: 10_000 } as any);
+      await request('providers.delete', { id }, { timeoutMs: 10_000 });
       setConfigs((prev) => prev.filter((c) => c.id !== id));
       onChanged?.();
+      notifyProvidersChanged();
     } catch (err) {
       const ce = err as CoreError;
       setSaveError(ce?.message ?? 'Remove failed');

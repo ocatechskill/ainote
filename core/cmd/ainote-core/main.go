@@ -751,10 +751,12 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 		if strings.TrimSpace(p.ID) == "" {
 			return nil, ipc.Err(ipc.CodeBadRequest, "id is required")
 		}
-		if err := providerCfgSvc.TestConnection(p.ID); err != nil {
+		msg, err := providerCfgSvc.TestConnection(ctx, p.ID)
+		if err != nil {
 			return nil, ipc.Err(ipc.CodeProviderUnavailable, err.Error())
 		}
-		return map[string]any{"id": p.ID, "ok": true}, nil
+		logging.Info("provider connection test ok id=%s", p.ID)
+		return map[string]any{"id": p.ID, "ok": true, "message": msg}, nil
 	})
 
 	router.Handle("providers.routes", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {

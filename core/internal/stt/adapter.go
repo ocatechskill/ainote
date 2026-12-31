@@ -217,16 +217,11 @@ func NewAdapter(providerID string, cfg providerconfig.ProviderConfig, pc *provid
 	}
 
 	authHeader, authScheme := "Authorization", "Bearer"
-	if preset != nil {
-		if preset.AuthHeader != "" {
-			authHeader = preset.AuthHeader
-		}
-		if preset.AuthScheme != "" || preset.AuthHeader == "" {
-			authScheme = preset.AuthScheme
-		}
-		if preset.AuthHeader == "" {
-			authScheme = "Bearer"
-		}
+	if preset != nil && preset.AuthHeader != "" {
+		authHeader = preset.AuthHeader
+		// An explicit empty AuthScheme means the key is sent raw in the
+		// header (e.g. x-api-key), not prefixed with Bearer.
+		authScheme = preset.AuthScheme
 	}
 
 	apiKey := ""

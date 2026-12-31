@@ -77,7 +77,6 @@ type EmitFunc func(event string, payload any)
 type Runner struct {
 	mu          sync.Mutex
 	jobs        map[string]*Job
-	adapters    map[string]chat.Adapter
 	cancelFns   map[string]context.CancelFunc
 	emit        EmitFunc
 	modelSvc    *models.Service
@@ -88,7 +87,6 @@ type Runner struct {
 func New(emit EmitFunc, modelSvc *models.Service, providerCfg *providerconfig.Service) *Runner {
 	return &Runner{
 		jobs:        make(map[string]*Job),
-		adapters:    make(map[string]chat.Adapter),
 		cancelFns:   make(map[string]context.CancelFunc),
 		emit:        emit,
 		modelSvc:    modelSvc,
@@ -96,39 +94,27 @@ func New(emit EmitFunc, modelSvc *models.Service, providerCfg *providerconfig.Se
 	}
 }
 
-// getOrCreateAdapter returns a chat adapter for the given provider, creating
-// it if necessary.
-func (r *Runner) getOrCreateAdapter(providerID string) (chat.Adapter, error) {
-	r.mu.Lock()
-	if a, ok := r.adapters[providerID]; ok {
-		r.mu.Unlock()
-		return a, nil
-	}
-	r.mu.Unlock()
-
+// newAdapter builds a chat adapter from the current provider config. Adapters
+// are not cached so edits to the API key, base URL, or enabled state take
+// effect immediately without restarting the app.
+func (r *Runner) newAdapter(providerID string) (chat.Adapter, error) {
 	cfg, err := r.providerCfg.Get(providerID)
 	if err != nil {
 		return nil, fmt.Errorf("get provider config: %w", err)
 	}
+	if !cfg.IsEnabled {
+		return nil, fmt.Errorf("provider %s is disabled", providerID)
+	}
+	if !cfg.HasKey {
+		return nil, fmt.Errorf("no API key configured for provider %s", providerID)
+	}
 
-	var a chat.Adapter
 	switch providerID {
 	case "anthropic":
-		a, err = chat.NewAnthropicChatAdapter(providerID, *cfg, r.providerCfg)
+		return chat.NewAnthropicChatAdapter(providerID, *cfg, r.providerCfg)
 	default:
-		a, err = chat.NewOpenAIChatAdapter(providerID, *cfg, r.providerCfg)
+		return chat.NewOpenAIChatAdapter(providerID, *cfg, r.providerCfg)
 	}
-	if err != nil {
-		return nil, err
-	}
-	if err != nil {
-		return nil, err
-	}
-
-	r.mu.Lock()
-	r.adapters[providerID] = a
-	r.mu.Unlock()
-	return a, nil
 }
 
 // Run starts an AI job and returns the job ID. The job runs asynchronously
@@ -178,17 +164,13 @@ func (r *Runner) Run(action Action, provider, model, text, language string) (str
 	r.jobs[jobID] = job
 	r.mu.Unlock()
 
-	// Validate the model.
-	if _, err := r.modelSvc.Validate(context.Background(), provider, model); err != nil {
-		r.setStatus(jobID, JobStatusError, "", err.Error())
-		return jobID, nil
-	}
-
-	// Get the adapter.
-	adapter, err := r.getOrCreateAdapter(provider)
+	// Build the adapter from the current provider config. Model IDs are
+	// user-configured (including custom/manual IDs), so they are validated by
+	// the provider's API response instead of the unauthenticated model catalog.
+	adapter, err := r.newAdapter(provider)
 	if err != nil {
 		r.setStatus(jobID, JobStatusError, "", err.Error())
-		return jobID, nil
+		return "", err
 	}
 
 	// Create a cancellable context.

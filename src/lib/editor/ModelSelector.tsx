@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { request, CORE_METHODS, type Model } from '../core-bridge';
 import type { CoreError } from '../core-bridge';
 
@@ -8,13 +8,15 @@ export interface ModelSelectorProps {
   value: string;
   onChange: (modelId: string) => void;
   disabled?: boolean;
+  /** Extra model IDs to show (configured model + provider preset defaults). */
+  suggestedModels?: string[];
 }
 
 /**
  * ModelSelector is a searchable model picker with live catalog discovery.
- * It fetches models from the Go core (which caches with TTL and calls the
- * provider API when needed), filters by capability, and allows manual model
- * ID entry via a "Custom ID…" option.
+ * It fetches models from the Go core (which caches with TTL), filters by
+ * capability, and always includes the configured/preset model suggestions so
+ * the picker works even when live discovery is unavailable or unauthenticated.
  */
 export function ModelSelector({
   provider,
@@ -22,6 +24,7 @@ export function ModelSelector({
   value,
   onChange,
   disabled = false,
+  suggestedModels,
 }: ModelSelectorProps) {
   const [models, setModels] = useState<Model[]>([]);
   const [loading, setLoading] = useState(false);
@@ -31,7 +34,15 @@ export function ModelSelector({
   const [customValue, setCustomValue] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setCustomValue(value);
+  }, [value]);
+
   const loadModels = useCallback(async () => {
+    if (!provider) {
+      setModels([]);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -40,7 +51,7 @@ export function ModelSelector({
         { provider, capability },
         { timeoutMs: 15_000 }
       );
-      setModels(res.models ?? []);
+      setModels(res?.models ?? []);
     } catch (err) {
       const ce = err as CoreError;
       setError(ce?.message ?? 'Failed to load models');
@@ -54,7 +65,38 @@ export function ModelSelector({
     void loadModels();
   }, [loadModels]);
 
-  const filtered = models.filter((m) => {
+  const mergedModels = useMemo(() => {
+    const out: Model[] = [];
+    const seen = new Set<string>();
+    const add = (id: string | undefined, source: string, name?: string) => {
+      const trimmed = (id ?? '').trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      out.push({
+        id: trimmed,
+        name,
+        capabilities: [capability],
+        source,
+      });
+    };
+
+    // Configured/preset models come first so the user's selected model is
+    // visible even when live catalog discovery returns nothing.
+    for (const id of suggestedModels ?? []) {
+      add(id, 'suggested');
+    }
+    if (value) {
+      add(value, 'current');
+    }
+    for (const m of models) {
+      if (seen.has(m.id)) continue;
+      seen.add(m.id);
+      out.push(m);
+    }
+    return out;
+  }, [models, suggestedModels, value, capability]);
+
+  const filtered = mergedModels.filter((m) => {
     const q = search.toLowerCase();
     return m.id.toLowerCase().includes(q) || (m.name ?? '').toLowerCase().includes(q);
   });
@@ -83,7 +125,7 @@ export function ModelSelector({
       const ce = err as CoreError;
       setError(ce?.message ?? 'Failed to add custom model');
     }
-  }, [provider, capability, customValue, loadModels]);
+  }, [provider, capability, customValue, loadModels, onChange]);
 
   const handleSearchChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setSearch(e.target.value);
@@ -141,6 +183,9 @@ export function ModelSelector({
             )}
             {m.source === 'manual' && (
               <span className="model-option-badge">custom</span>
+            )}
+            {m.source === 'suggested' && (
+              <span className="model-option-badge">suggested</span>
             )}
           </button>
         ))}
