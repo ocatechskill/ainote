@@ -887,10 +887,7 @@ export default function App() {
                 <button
                   type="button"
                   className="btn primary btn-sm"
-                  onClick={() => void createNoteDictation('Untitled').then((id) => {
-                    const store = useNotesStore.getState();
-                    void store.loadNote(id);
-                  })}
+                  onClick={() => void useNotesStore.getState().createNote('Untitled')}
                   disabled={!coreOnline}
                 >
                   + New note
