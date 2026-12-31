@@ -46,7 +46,7 @@ interface NotesStore {
   setSearchQuery: (query: string) => void;
   createNote: (title?: string, contentJson?: string) => Promise<string>;
   loadNote: (id: string) => Promise<void>;
-  updateNote: (patch: Partial<NoteState> & { id: string }) => Promise<void>;
+  updateNote: (patch: Partial<NoteState> & { id: string }) => Promise<NoteState>;
   softDeleteNote: (id: string) => Promise<void>;
   restoreNote: (id: string) => Promise<void>;
   clearActiveNote: () => void;
@@ -159,6 +159,8 @@ export const useNotesStore = create<NotesStore>()(
         },
 
         // ---- Update ----
+        // Saves any note by id (not only the active one) so an editor being
+        // unmounted on a note switch can still flush its pending changes.
         updateNote: async (patch) => {
           const {
             id,
@@ -171,72 +173,113 @@ export const useNotesStore = create<NotesStore>()(
             isTrashed,
             dictationSessionId,
           } = patch;
-          const current = get().activeNote;
-          if (!current || current.id !== id) return;
+          const state = get();
+          const current = state.activeNote?.id === id ? state.activeNote : null;
+          const listItem = state.notes.find((n) => n.id === id);
+          if (!current && !listItem) {
+            throw new Error(`Note ${id} not found`);
+          }
+          const resolvedContent = contentJson ?? current?.contentJson;
+          if (resolvedContent === undefined) {
+            throw new Error('contentJson is required when saving a non-active note');
+          }
+          const payload = {
+            id,
+            title: title ?? current?.title ?? listItem?.title ?? '',
+            contentJson: resolvedContent,
+            plainText: plainText ?? current?.plainText ?? '',
+            baseRev: baseRev ?? current?.baseRev ?? listItem?.baseRev ?? 0,
+            isPinned: isPinned ?? current?.isPinned ?? listItem?.isPinned ?? false,
+            isArchived: isArchived ?? current?.isArchived ?? listItem?.isArchived ?? false,
+            isTrashed: isTrashed ?? current?.isTrashed ?? listItem?.isTrashed ?? false,
+            ...(dictationSessionId !== undefined ? { dictationSessionId } : {}),
+          };
 
           // Optimistic update.
-          const prev = get().activeNote;
-          set((state) => ({
-            notes: state.notes.map((n) =>
+          const prevActive = state.activeNote;
+          set((s) => ({
+            activeNoteError: null,
+            notes: s.notes.map((n) =>
               n.id === id
                 ? {
                     ...n,
-                    ...(title !== undefined ? { title } : {}),
-                    ...(plainText !== undefined ? { plainText } : {}),
-                    ...(isPinned !== undefined ? { isPinned } : {}),
-                    ...(isArchived !== undefined ? { isArchived } : {}),
-                    ...(isTrashed !== undefined ? { isTrashed } : {}),
+                    title: payload.title,
+                    plainText: payload.plainText,
+                    isPinned: payload.isPinned,
+                    isArchived: payload.isArchived,
+                    isTrashed: payload.isTrashed,
                   }
                 : n
             ),
             activeNote:
-              state.activeNote?.id === id
+              s.activeNote?.id === id
                 ? {
-                    ...state.activeNote,
-                    ...(title !== undefined ? { title } : {}),
-                    ...(contentJson !== undefined ? { contentJson } : {}),
-                    ...(plainText !== undefined ? { plainText } : {}),
-                    ...(isPinned !== undefined ? { isPinned } : {}),
-                    ...(isArchived !== undefined ? { isArchived } : {}),
-                    ...(isTrashed !== undefined ? { isTrashed } : {}),
+                    ...s.activeNote,
+                    title: payload.title,
+                    contentJson: payload.contentJson,
+                    plainText: payload.plainText,
+                    isPinned: payload.isPinned,
+                    isArchived: payload.isArchived,
+                    isTrashed: payload.isTrashed,
                   }
-                : state.activeNote,
+                : s.activeNote,
           }));
 
           try {
-            await request(
+            const res = await request<{ note: NoteState }>(
               'notes.update',
               {
                 id,
-                title: title ?? current.title,
-                contentJson: contentJson ?? current.contentJson,
-                plainText: plainText ?? current.plainText,
-                baseRev: baseRev ?? current.baseRev,
-                isPinned: isPinned ?? current.isPinned,
-                isArchived: isArchived ?? current.isArchived,
-                isTrashed: isTrashed ?? current.isTrashed,
+                title: payload.title,
+                contentJson: payload.contentJson,
+                plainText: payload.plainText,
+                baseRev: payload.baseRev,
+                isPinned: payload.isPinned,
+                isArchived: payload.isArchived,
+                isTrashed: payload.isTrashed,
                 ...(dictationSessionId !== undefined ? { dictationSessionId } : {}),
               },
               { timeoutMs: 10_000 }
             );
-            // Refresh the note to get the new baseRev.
-            const res = await request<{ note: NoteState }>('notes.get', { id }, { timeoutMs: 10_000 });
-            const note = res.note;
-            set((state) => ({
+            const saved: NoteState = {
+              ...res.note,
+              contentJson: res.note?.contentJson ?? payload.contentJson,
+              isPinned: toBool(res.note?.isPinned),
+              isArchived: toBool(res.note?.isArchived),
+              isTrashed: toBool(res.note?.isTrashed),
+            };
+            set((s) => ({
               activeNote:
-                state.activeNote?.id === id
-                  ? { ...note, contentJson: contentJson ?? current.contentJson }
-                  : state.activeNote,
-              notes: state.notes.map((n) =>
+                s.activeNote?.id === id
+                  ? {
+                      ...s.activeNote,
+                      ...saved,
+                      contentJson: saved.contentJson,
+                    }
+                  : s.activeNote,
+              notes: s.notes.map((n) =>
                 n.id === id
-                  ? { ...n, title: note.title, plainText: note.plainText, baseRev: note.baseRev }
+                  ? {
+                      ...n,
+                      title: saved.title,
+                      plainText: saved.plainText,
+                      baseRev: saved.baseRev,
+                      isPinned: saved.isPinned,
+                      isArchived: saved.isArchived,
+                      isTrashed: saved.isTrashed,
+                    }
                   : n
               ),
             }));
+            return saved;
           } catch (err) {
             const ce = err as CoreError;
             // Revert optimistic update on conflict or error.
-            set({ activeNote: prev, activeNoteError: ce?.message ?? 'Update failed' });
+            set((s) => ({
+              activeNote: s.activeNote?.id === id ? prevActive : s.activeNote,
+              activeNoteError: ce?.message ?? 'Update failed',
+            }));
+            throw new Error(ce?.message ?? 'Update failed');
           }
         },
 

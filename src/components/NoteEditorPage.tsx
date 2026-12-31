@@ -1,90 +1,88 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNotesStore } from '../stores/notesStore';
+import { useNotesStore, type NoteState } from '../stores/notesStore';
 import { NoteEditor } from '../lib/editor/NoteEditor';
+import { normalizeNoteContent } from '../lib/editor/content';
 import { useAutoSave } from '../lib/editor/useAutoSave';
 import { AIActionBar } from './AIActionBar';
 import { TTSPlayer } from './TTSPlayer';
 import type { DictationState, DictationFinalEvent, DictationErrorEvent } from '../types';
 import { bridge } from '../lib/core-bridge';
 
-
 /**
  * NoteEditorPage is the main note editing surface:
- * - Title input (h1 heading in the editor)
- * - TipTap editor with dictation support
- * - Autosave (600ms debounce + immediate flush on blur/hide/switch)
- * - Empty-note handling
+ * - Loads the active note (or the most recent note on first launch)
+ * - Renders a per-note editor pane keyed by note id so autosave state never
+ *   bleeds across note switches
+ * - Title input, TipTap editor with dictation support, and a collapsible
+ *   bottom dock for AI actions and read-aloud
  */
 export function NoteEditorPage() {
   const activeNote = useNotesStore((s) => s.activeNote);
-  const createNote = useNotesStore((s) => s.createNote);
-  const loadNote = useNotesStore((s) => s.loadNote);
-  const activeNoteError = useNotesStore((s) => s.activeNoteError);
   const activeNoteLoading = useNotesStore((s) => s.activeNoteLoading);
+  const notesLoading = useNotesStore((s) => s.notesLoading);
 
-  const [titleInput, setTitleInput] = useState('');
-  const [contentJson, setContentJson] = useState<unknown>({ type: 'doc', content: [] });
-  const [plainText, setPlainText] = useState('');
-  const [dictationSessionId, setDictationSessionId] = useState<string | null>(null);
-  const [partialText, setPartialText] = useState('');
+  // On mount, open the most recent note or create one if the collection is empty.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const store = useNotesStore.getState();
+      if (store.activeNote) return;
+      await store.loadNotes().catch(() => {});
+      if (cancelled) return;
+      const state = useNotesStore.getState();
+      if (state.activeNote) return;
+      if (state.notes.length > 0) {
+        await state.loadNote(state.notes[0].id);
+      } else {
+        await state.createNote('Untitled').catch(() => {});
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!activeNote) {
+    if (activeNoteLoading || notesLoading) {
+      return <div className="note-loading">Loading notes…</div>;
+    }
+    return (
+      <div className="note-empty">
+        No note open. Click “+ New note” to start writing.
+      </div>
+    );
+  }
+
+  return <NotePane key={activeNote.id} note={activeNote} />;
+}
+
+function NotePane({ note }: { note: NoteState }) {
+  const activeNoteError = useNotesStore((s) => s.activeNoteError);
+
+  const [titleInput, setTitleInput] = useState(note.title);
+  const [contentJson, setContentJson] = useState<unknown>(() => normalizeNoteContent(note.contentJson));
+  const [plainText, setPlainText] = useState(note.plainText ?? '');
+  const dictationSessionId = note.dictationSessionId ?? null;
+  const partialText = '';
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dictationState, setDictationState] = useState<DictationState | null>(null);
+  const [panel, setPanel] = useState<'ai' | 'tts' | null>(null);
   const ttsRef = useRef<{ pause: () => void; stop: () => void } | null>(null);
-  const mountedRef = useRef(false);
   const editorRef = useRef<any>(null);
-
-  // ------------------------------------------------------------------
-  // Ensure we have an active note
-  // ------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!activeNote && !activeNoteLoading && !mountedRef.current) {
-      mountedRef.current = true;
-      // Try to open the most recent note, or create one.
-      void (async () => {
-        // Try loading from store (persisted filter/search). For now just create.
-        const id = await createNote('Untitled');
-        void loadNote(id);
-      })();
-    }
-    mountedRef.current = true;
-  }, [activeNote, activeNoteLoading, createNote, loadNote]);
-
-  // ------------------------------------------------------------------
-  // Sync active note into local state
-  // ------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!activeNote) {
-      setTitleInput('');
-      setContentJson({ type: 'doc', content: [] });
-      setPlainText('');
-      setDictationSessionId(null);
-      setPartialText('');
-      setSaveError(null);
-      return;
-    }
-
-    setTitleInput(activeNote.title);
-    setContentJson(activeNote.contentJson ?? { type: 'doc', content: [] });
-    setPlainText(activeNote.plainText);
-    setDictationSessionId(activeNote.dictationSessionId ?? null);
-    setPartialText('');
-    setDictationState(null);
-  }, [activeNote]);
 
   // ------------------------------------------------------------------
   // Autosave
   // ------------------------------------------------------------------
 
   useAutoSave({
+    noteId: note.id,
     contentJson,
     plainText,
     title: titleInput,
-    baseRev: activeNote?.baseRev ?? 0,
-    isPinned: activeNote?.isPinned ?? false,
-    isArchived: activeNote?.isArchived ?? false,
-    isTrashed: activeNote?.isTrashed ?? false,
+    baseRev: note.baseRev,
+    isPinned: note.isPinned,
+    isArchived: note.isArchived,
+    isTrashed: note.isTrashed,
     dictationSessionId,
     onSaved: () => setSaveError(null),
     onSaveError: (msg) => setSaveError(msg),
@@ -140,78 +138,119 @@ export function NoteEditorPage() {
   // Handlers
   // ------------------------------------------------------------------
 
-  const onContentChange = useCallback(
-    (json: unknown, text: string) => {
-      setContentJson(json);
-      setPlainText(text);
-    },
-    []
-  );
+  const onContentChange = useCallback((json: unknown, text: string) => {
+    setContentJson(json);
+    setPlainText(text);
+  }, []);
 
   const onTitleChange = useCallback((next: string) => {
     setTitleInput(next);
   }, []);
 
-  if (activeNoteLoading) {
-    return <div className="note-loading">Loading note…</div>;
-  }
-  if (!activeNote) {
-    return <div className="note-empty">No note open.</div>;
-  }
+  const focusEditor = useCallback(() => {
+    const el = document.querySelector<HTMLElement>('.note-editor-content .ProseMirror');
+    el?.focus();
+  }, []);
+
+  const wordCount = plainText.trim() ? plainText.trim().split(/\s+/).length : 0;
+  const errorMessage = saveError ?? activeNoteError;
 
   return (
     <div className="note-editor-page">
-      <div className="note-editor-page-header">
-        <input
-          type="text"
-          className="note-title-input"
-          value={titleInput}
-          onChange={(e) => onTitleChange(e.target.value)}
-          placeholder="Untitled note"
-          spellCheck={false}
-          autoComplete="off"
-        />
-        {saveError && (
-          <span className="note-save-error">Save error: {saveError}</span>
-        )}
+      <div className="note-editor-scroll">
+        <div className="note-editor-page-header">
+          <input
+            type="text"
+            className="note-title-input"
+            value={titleInput}
+            onChange={(e) => onTitleChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                focusEditor();
+              }
+            }}
+            placeholder="Untitled note"
+            spellCheck={false}
+            autoComplete="off"
+          />
+          {errorMessage && (
+            <span className="note-save-error">Save error: {errorMessage}</span>
+          )}
 
-        {dictationState && dictationState !== 'idle' && (
-          <div className={`note-dictation-bar ${dictationState}`} role="status" aria-live="polite">
-            <span className="note-dictation-state">{dictationState}</span>
-            {dictationState === 'listening' && (
-              <span className="note-dictation-provider">{`${dictationState === 'listening' ? 'Listening' : ''}`}</span>
-            )}
-            {partialText && <span className="note-dictation-partial">{partialText}</span>}
-          </div>
-        )}
+          {dictationState && dictationState !== 'idle' && (
+            <div className={`note-dictation-bar ${dictationState}`} role="status" aria-live="polite">
+              <span className="note-dictation-state">{dictationState}</span>
+              {dictationState === 'listening' && (
+                <span className="note-dictation-provider">Listening</span>
+              )}
+              {partialText && <span className="note-dictation-partial">{partialText}</span>}
+            </div>
+          )}
+        </div>
+
+        <NoteEditor
+          contentJson={contentJson}
+          plainText={plainText}
+          title={titleInput}
+          dictationSessionId={dictationSessionId}
+          partialText={partialText}
+          onContentChange={onContentChange}
+          onEditorReady={setEditorRef}
+          disabled={false}
+        />
       </div>
 
-      <AIActionBar
-        text={plainText}
-        onResult={(result) => {
-          setPlainText(result);
-          setContentJson({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: result }] }] });
-        }}
-        disabled={!!activeNoteError || !activeNote}
-      />
+      <div className={`note-editor-dock ${panel ? 'is-open' : ''}`}>
+        <div className={`note-editor-panel ${panel === 'ai' ? 'is-active' : ''}`}>
+          <AIActionBar
+            text={plainText}
+            onResult={(result) => {
+              setPlainText(result);
+              setContentJson({
+                type: 'doc',
+                content: result
+                  ? [{ type: 'paragraph', content: [{ type: 'text', text: result }] }]
+                  : [],
+              });
+            }}
+            disabled={!note}
+          />
+        </div>
+        <div className={`note-editor-panel ${panel === 'tts' ? 'is-active' : ''}`}>
+          <TTSPlayer
+            text={plainText}
+            ref={ttsRef}
+            disabled={!note || plainText.trim() === ''}
+            autoPlay={false}
+          />
+        </div>
+      </div>
 
-      <TTSPlayer
-        text={plainText}
-        ref={ttsRef}
-        disabled={!!activeNoteError || !activeNote || plainText.trim() === ''}
-        autoPlay={false}
-      />
-
-      <NoteEditor
-        contentJson={contentJson}
-        plainText={plainText}
-        title={titleInput}
-        dictationSessionId={dictationSessionId}
-        partialText={partialText}
-        onContentChange={onContentChange}
-        onEditorReady={setEditorRef}
-        disabled={!!activeNoteError}
-      />
+      <div className="note-editor-toolbar">
+        <button
+          type="button"
+          className={`editor-tool-btn ${panel === 'ai' ? 'is-active' : ''}`}
+          onClick={() => setPanel((p) => (p === 'ai' ? null : 'ai'))}
+          title="AI writing tools"
+          aria-expanded={panel === 'ai'}
+        >
+          ✨ AI actions
+        </button>
+        <button
+          type="button"
+          className={`editor-tool-btn ${panel === 'tts' ? 'is-active' : ''}`}
+          onClick={() => setPanel((p) => (p === 'tts' ? null : 'tts'))}
+          title="Read note aloud"
+          aria-expanded={panel === 'tts'}
+        >
+          🔊 Read aloud
+        </button>
+        <span className="editor-toolbar-spacer" />
+        <span className="editor-word-count">
+          {wordCount} {wordCount === 1 ? 'word' : 'words'}
+        </span>
+      </div>
     </div>
   );
 }

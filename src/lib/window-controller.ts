@@ -49,8 +49,11 @@ export class WindowController {
     return this.mode;
   }
 
-  async setMode(next: WindowMode): Promise<void> {
-    if (next === this.mode) return;
+  async setMode(
+    next: WindowMode,
+    opts: { force?: boolean; persist?: boolean } = {},
+  ): Promise<void> {
+    if (next === this.mode && !opts.force) return;
     const size = MODE_SIZES[next];
     this.mode = next;
 
@@ -65,10 +68,12 @@ export class WindowController {
       }
 
       // Persist mode.
-      await this.core.request('settings.set', {
-        key: SETTING_WINDOW_MODE,
-        value: next,
-      });
+      if (opts.persist !== false) {
+        await this.core.request('settings.set', {
+          key: SETTING_WINDOW_MODE,
+          value: next,
+        });
+      }
     } catch (err) {
       console.error('[WindowController] setMode failed:', err);
       throw err;

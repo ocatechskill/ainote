@@ -400,7 +400,41 @@ func registerHandlers(router *ipc.Router, hotkeysMgr *hotkeys.Manager, settingsS
 		if err != nil {
 			return nil, ipc.Err(ipc.CodeInternal, err.Error())
 		}
-		return map[string]any{"notes": notes}, nil
+		// Return lightweight summaries only. Sending full contentJson for every
+		// note can exceed Neutralino's extension WebSocket frame limit once a
+		// user has large notes; notes.get returns the full document on open.
+		type noteSummary struct {
+			ID                 string  `json:"id"`
+			Title              string  `json:"title"`
+			PlainText          string  `json:"plainText"`
+			BaseRev            int64   `json:"baseRev"`
+			IsPinned           bool    `json:"isPinned"`
+			IsArchived         bool    `json:"isArchived"`
+			IsTrashed          bool    `json:"isTrashed"`
+			DictationSessionID *string `json:"dictationSessionId,omitempty"`
+			CreatedAt          string  `json:"createdAt"`
+			UpdatedAt          string  `json:"updatedAt"`
+		}
+		summaries := make([]noteSummary, 0, len(notes))
+		for _, n := range notes {
+			preview := strings.Join(strings.Fields(n.PlainText), " ")
+			if runes := []rune(preview); len(runes) > 280 {
+				preview = string(runes[:280]) + "…"
+			}
+			summaries = append(summaries, noteSummary{
+				ID:                 n.ID,
+				Title:              n.Title,
+				PlainText:          preview,
+				BaseRev:            n.BaseRev,
+				IsPinned:           n.IsPinned,
+				IsArchived:         n.IsArchived,
+				IsTrashed:          n.IsTrashed,
+				DictationSessionID: n.DictationSessionID,
+				CreatedAt:          n.CreatedAt.Format(time.RFC3339Nano),
+				UpdatedAt:          n.UpdatedAt.Format(time.RFC3339Nano),
+			})
+		}
+		return map[string]any{"notes": summaries}, nil
 	})
 
 	router.Handle("notes.get", func(ctx context.Context, params json.RawMessage) (any, *ipc.Error) {

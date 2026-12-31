@@ -149,6 +149,20 @@ const migration0007EnableConfiguredProviders = `
 UPDATE provider_configs SET is_enabled = 1 WHERE has_key = 1 AND is_enabled = 0;
 `
 
+// Migration 0008: older UI builds double-encoded note JSON on every save,
+// exponentially growing content_json (up to several megabytes of escaped
+// quotes) and breaking the extension WebSocket when listing notes. Reset the
+// unrecoverable oversized payloads to an empty document.
+const migration0008RepairOversizedNotes = `
+UPDATE notes
+SET content_json = '{"type":"doc","content":[]}',
+    plain_text = '',
+    title = CASE WHEN trim(title) = '' THEN 'Untitled' ELSE title END,
+    base_rev = base_rev + 1,
+    updated_at = datetime('now')
+WHERE length(content_json) > 65536;
+`
+
 func init() {
 	Register(Migration{ID: 1, Name: "0001_settings", Up: migration0001Settings})
 	Register(Migration{ID: 2, Name: "0002_notes", Up: migration0002Notes})
@@ -157,4 +171,5 @@ func init() {
 	Register(Migration{ID: 5, Name: "0005_task_routing", Up: migration0005TaskRouting})
 	Register(Migration{ID: 6, Name: "0006_recordings", Up: migration0006Recordings})
 	Register(Migration{ID: 7, Name: "0007_enable_configured_providers", Up: migration0007EnableConfiguredProviders})
+	Register(Migration{ID: 8, Name: "0008_repair_oversized_notes", Up: migration0008RepairOversizedNotes})
 }

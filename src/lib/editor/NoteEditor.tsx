@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useEditor, EditorContent, type JSONContent } from '@tiptap/react';
+import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import { TaskList } from '@tiptap/extension-task-list';
 import { TaskItem } from '@tiptap/extension-task-item';
@@ -7,6 +7,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import Link from '@tiptap/extension-link';
 
 import { DictationSessionExtension } from './dictationSessionExtension';
+import { normalizeNoteContent } from './content';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 export interface NoteEditorProps {
@@ -44,24 +45,21 @@ export function NoteEditor(props: NoteEditorProps) {
   const {
     contentJson,
     plainText,
-    title,
     dictationSessionId,
     partialText,
     onContentChange,
     disabled = false,
-    height = '100%',
+    height,
   } = props;
 
   const editorRef = useRef<any>(null);
   const contentJsonRef = useRef(contentJson);
   const plainTextRef = useRef(plainText);
-  const titleRef = useRef(title);
   const partialTextRef = useRef(partialText);
   const onContentChangeRef = useRef(onContentChange);
 
   contentJsonRef.current = contentJson;
   plainTextRef.current = plainText;
-  titleRef.current = title;
   partialTextRef.current = partialText;
   onContentChangeRef.current = onContentChange;
 
@@ -106,7 +104,7 @@ export function NoteEditor(props: NoteEditorProps) {
           },
         }),
       ],
-      content: (contentJson as JSONContent) || { type: 'doc', content: [] },
+      content: normalizeNoteContent(contentJson),
       editable: !disabled,
       autofocus: false,
       onUpdate: ({ editor }: { editor: any }) => {
@@ -134,30 +132,12 @@ export function NoteEditor(props: NoteEditorProps) {
 
   useEffect(() => {
     if (!editor) return;
+    const next = normalizeNoteContent(contentJson);
     const editorJsonStr = JSON.stringify(editor.getJSON());
-    if (editorJsonStr !== JSON.stringify(contentJson || {})) {
-      editor.commands.setContent(contentJson as JSONContent);
+    if (editorJsonStr !== JSON.stringify(next)) {
+      editor.commands.setContent(next);
     }
   }, [contentJson, editor]);
-
-  // ------------------------------------------------------------------
-  // Title input sync (first heading node)
-  // ------------------------------------------------------------------
-
-  useEffect(() => {
-    if (!editor) return;
-    const firstNode = editor.state.doc.firstChild;
-    if (firstNode && firstNode.type.name === 'heading') {
-      const headingText = firstNode.textContent;
-      if (headingText !== title) {
-        editor.commands.setHeading({ level: 1 });
-        editor.chain().focus().deleteRange({ from: 1, to: firstNode.nodeSize - 1 }).run();
-        editor.commands.insertContent(title);
-      }
-    } else if (title) {
-      editor.chain().focus().insertContentAt(0, `<h1>${title}</h1>\n`).run();
-    }
-  }, [title, editor]);
 
   // ------------------------------------------------------------------
   // Dictation: set session attribute on paragraphs
@@ -205,7 +185,7 @@ export function NoteEditor(props: NoteEditorProps) {
   // ------------------------------------------------------------------
 
   return (
-    <div className="note-editor" style={{ height }}>
+    <div className="note-editor" style={height ? { height } : undefined}>
       <EditorContent editor={editor} className="note-editor-content" />
     </div>
   );

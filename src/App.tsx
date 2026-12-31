@@ -141,7 +141,7 @@ export default function App() {
   const [trayState, setTrayState] = useState<'idle' | 'ok' | 'error'>('idle');
   const [displays, setDisplays] = useState<DisplayInfo[]>([]);
   const [solid, setSolid] = useState(false);
-  const [editingNote, setEditingNote] = useState(false);
+
 
   // Note export dialog state.
   const [exportOpen, setExportOpen] = useState(false);
@@ -230,7 +230,7 @@ export default function App() {
     async (next: WindowMode) => {
       if (!windowCtrlRef.current) return;
       try {
-        await windowCtrlRef.current.setMode(next);
+        await windowCtrlRef.current.setMode(next, { force: true });
         setMode(next);
       } catch (err) {
         pushLog('error', `Window resize failed: ${errorText(err)}`);
@@ -415,7 +415,6 @@ export default function App() {
       } else if (payload.action === 'newNote') {
         void showWindow();
         createNewNote();
-        setEditingNote(false);
       }
     },
     [pushLog, showWindow, toggleDictation, createNewNote],
@@ -544,8 +543,11 @@ export default function App() {
       if (!cancelled) {
         setMode(savedMode);
         setPinned(savedPinned);
-        await ctrl.clampToDisplay();
       }
+      // Apply the saved mode's window size; the app launches at the default
+      // window size from neutralino.config.json, so switching state alone
+      // would leave Studio/Floating/Pill layouts at the wrong dimensions.
+      await ctrl.setMode(savedMode, { force: true, persist: false });
 
       await applyTray(savedPinned, true);
 
@@ -672,7 +674,6 @@ export default function App() {
           pushLog('info', 'Tray: New note.');
           void showWindow();
           createNewNote();
-          setEditingNote(false);
           break;
         case 'pin':
           void togglePin();
@@ -696,7 +697,7 @@ export default function App() {
       window.removeEventListener('trayMenuItemClicked', onTrayClick);
       window.removeEventListener('windowClose', onWindowClose);
     };
-  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin, setEditingNote, createNewNote]);
+  }, [pushLog, quitApp, showWindow, toggleDictation, togglePin, createNewNote]);
 
   // Keyboard shortcuts.
   useEffect(() => {
@@ -706,7 +707,6 @@ export default function App() {
         e.preventDefault();
         void showWindow();
         createNewNote();
-        setEditingNote(false);
         return;
       }
       // Ctrl/Cmd + Shift + D: toggle the hidden developer panel
@@ -731,11 +731,6 @@ export default function App() {
         void applyMode(next);
         return;
       }
-      // Escape: close editor view
-      if (e.key === 'Escape' && editingNote) {
-        setEditingNote(false);
-        return;
-      }
       // Escape: close export dialog
       if (e.key === 'Escape' && exportOpen) {
         setExportOpen(false);
@@ -744,7 +739,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mode, applyMode, editingNote, exportOpen, pushLog, showWindow, createNewNote]);
+  }, [mode, applyMode, exportOpen, pushLog, showWindow, createNewNote]);
 
   // ------------------------------------------------------------------
   // Render
@@ -858,32 +853,107 @@ export default function App() {
         )}
       </header>
 
-      {editingNote ? (
-        <div className="note-editor-view">
-          <NoteEditorPage />
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => setEditingNote(false)}
-            title="Close editor"
-            aria-label="Close editor"
-          >
-            <span className="icon-text">← Back</span>
-          </button>
-        </div>
-      ) : isPill ? null : mode === 'studio' ? (
-        <main className="content content-studio">
-          <NotesSidebar
-            mode={mode}
-            onModeChange={(next) => void applyMode(next)}
-            onNewNote={() => setEditingNote(true)}
-            onExport={() => {
-              // Export dialog needs a note id; prompt user to select a note first.
-              setExportOpen(false);
-              pushLog('info', 'Select a note from the list, then click Export.');
-            }}
-          />
-          <NotesList />
+      {isPill ? null : mode === 'studio' ? (
+        <main className="content content-app">
+          <div className="app-layout">
+            <NotesSidebar
+              mode={mode}
+              onModeChange={(next) => void applyMode(next)}
+              onNewNote={createNewNote}
+              onExport={() => {
+                // Export dialog needs a note id; prompt user to select a note first.
+                setExportOpen(false);
+                pushLog('info', 'Select a note from the list, then click Export.');
+              }}
+            />
+            <div className="app-sidebar studio-notes">
+              <div className="app-sidebar-header">
+                <button
+                  type="button"
+                  className="btn primary btn-sm"
+                  onClick={createNewNote}
+                  disabled={!coreOnline}
+                >
+                  + New note
+                </button>
+              </div>
+              <NotesList />
+            </div>
+            <div className="app-main">
+              <NoteEditorPage />
+            </div>
+          </div>
+          <div className="app-statusbar">
+            <span className={`status-dot ${coreOnline ? 'status-dot-on' : 'status-dot-off'}`} />
+            <span className="status-text">
+              {coreOnline ? 'Ready' : coreState === 'offline' ? 'Core offline' : 'Connecting…'}
+            </span>
+            {dictationIsActive && (
+              <span className="status-dictation">
+                {dictationMode === 'streaming' ? 'Transcribing…' : 'Listening…'}
+              </span>
+            )}
+            <span className="status-spacer" />
+            <span className="status-hint">Ctrl+Alt+Space to dictate</span>
+          </div>
+          {showDeveloper && (
+            <div className="app-developer">
+              <div className="developer-grid">
+                <CoreCard coreState={coreState} info={info} pingMs={pingMs} pinging={pinging} onPing={() => void pingCore()} />
+                <AudioCard
+                  coreOnline={coreOnline}
+                  devices={devices}
+                  devicesError={devicesError}
+                  devicesLoading={devicesLoading}
+                  recording={recording}
+                  busy={recordingBusy}
+                  elapsedMs={elapsedMs}
+                  levelRms={levelRms}
+                  levelDurationMs={levelDurationMs}
+                  summary={lastSummary}
+                  audioError={audioError}
+                  preferredDeviceId={preferredDeviceId}
+                  onStart={(ms) => void startRecording(ms, 'ui', preferredDeviceId || undefined)}
+                  onStop={() => void stopRecording('ui')}
+                  onRefreshDevices={() => void refreshDevices()}
+                  onDeviceChange={onDeviceChange}
+                />
+                <HotkeysCard
+                  hotkeys={hotkeys}
+                  hotkeyCount={hotkeyCount}
+                  lastHotkey={lastHotkey}
+                  hotkeyToRecordMs={hotkeyToRecordMs}
+                />
+                <WindowCard
+                  mode={mode}
+                  solid={solid}
+                  trayState={trayState}
+                  displays={displays}
+                  onMode={(next) => void applyMode(next)}
+                  onToggleSolid={() => setSolid((value) => !value)}
+                  onRefreshDisplays={() => void refreshDisplays()}
+                  onHide={() => void hideWindow()}
+                />
+                <ProvidersManagement coreOnline={coreOnline} />
+                <ProvidersCard
+                  coreOnline={coreOnline}
+                  running={providersRunning}
+                  response={providersResponse}
+                  error={providersError}
+                  onRun={() => void runProviderSmoke()}
+                />
+                <KeychainCard
+                  coreOnline={coreOnline}
+                  running={keychainRunning}
+                  result={keychainResult}
+                  error={keychainError}
+                  onRun={() => void runKeychainTest()}
+                />
+                <FileTranscribeCard coreOnline={coreOnline} />
+                <EventLog entries={logs} onClear={() => setLogs([])} />
+              </div>
+            </div>
+          )}
         </main>
       ) : (
         <main className="content content-app">
@@ -893,7 +963,7 @@ export default function App() {
                 <button
                   type="button"
                   className="btn primary btn-sm"
-                  onClick={() => void useNotesStore.getState().createNote('Untitled')}
+                  onClick={createNewNote}
                   disabled={!coreOnline}
                 >
                   + New note
