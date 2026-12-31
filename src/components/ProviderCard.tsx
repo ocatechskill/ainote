@@ -27,6 +27,10 @@ export function ProviderCard({
   const [testResult, setTestResult] = useState<'ok' | 'error' | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
   const [editing, setEditing] = useState(!!config);
+  const [chatModel, setChatModel] = useState(config?.chatModel ?? '');
+  const [sttModel, setSttModel] = useState(config?.sttModel ?? '');
+  const [ttsModel, setTtsModel] = useState(config?.ttsModel ?? '');
+  const [ttsVoice, setTtsVoice] = useState(config?.ttsVoice ?? '');
 
   const handleConfigure = useCallback(() => {
     setEditing(true);
@@ -47,13 +51,21 @@ export function ProviderCard({
           id: config.id,
           apiKey: apiKey || undefined,
           baseUrl: baseUrl || undefined,
+          chatModel: chatModel || undefined,
+          sttModel: sttModel || undefined,
+          ttsModel: ttsModel || undefined,
+          ttsVoice: ttsVoice || undefined,
         } as any);
-        onReconfigure(config);
+        onReconfigure({ ...config, chatModel: chatModel || undefined, sttModel: sttModel || undefined, ttsModel: ttsModel || undefined, ttsVoice: ttsVoice || undefined });
       } else {
         await request('providers.create', {
           providerId: preset.id,
           baseUrl,
           apiKey: apiKey || undefined,
+          chatModel: chatModel || undefined,
+          sttModel: sttModel || undefined,
+          ttsModel: ttsModel || undefined,
+          ttsVoice: ttsVoice || undefined,
         } as any);
         onConfigure();
       }
@@ -64,7 +76,7 @@ export function ProviderCard({
       setTestError(ce?.message ?? 'Save failed');
       setTestResult('error');
     }
-  }, [config, preset, onConfigure, onReconfigure, apiKey]);
+  }, [config, preset, onConfigure, onReconfigure, apiKey, chatModel, sttModel, ttsModel, ttsVoice]);
 
   const handleTest = useCallback(async () => {
     if (!config) return;
@@ -113,6 +125,14 @@ export function ProviderCard({
           <div className="provider-card-tier">{preset.tier}</div>
           <div className="provider-card-caps">{capabilityLabels}</div>
           <div className="provider-card-url">{preset.baseUrl}</div>
+          {configured && (config?.sttModel || config?.chatModel || config?.ttsModel) && (
+            <div className="provider-card-models">
+              {config?.chatModel && <span className="provider-model-tag">Chat: {config.chatModel}</span>}
+              {config?.sttModel && <span className="provider-model-tag">STT: {config.sttModel}</span>}
+              {config?.ttsModel && <span className="provider-model-tag">TTS: {config.ttsModel}</span>}
+              {config?.ttsVoice && <span className="provider-model-tag">Voice: {config.ttsVoice}</span>}
+            </div>
+          )}
         </div>
         <div className="provider-card-actions">
           {configured ? (
@@ -204,6 +224,114 @@ export function ProviderCard({
               Default endpoint for {preset.name}.
             </p>
           </div>
+
+          {preset.capabilities.includes('chat') && (
+            <div className="provider-field">
+              <label className="provider-label">Chat model</label>
+              <input
+                type="text"
+                value={chatModel}
+                onChange={(e) => setChatModel(e.target.value)}
+                placeholder={preset.chatModels?.[0] ?? 'gpt-4o-mini'}
+                className="provider-url-input"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {preset.chatModels && preset.chatModels.length > 0 && (
+                <select
+                  className="provider-model-select"
+                  value={chatModel}
+                  onChange={(e) => setChatModel(e.target.value)}
+                >
+                  <option value="">— select or type above —</option>
+                  {preset.chatModels.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          {preset.capabilities.includes('stt') && (
+            <div className="provider-field">
+              <label className="provider-label">STT model (dictation)</label>
+              <input
+                type="text"
+                value={sttModel}
+                onChange={(e) => setSttModel(e.target.value)}
+                placeholder={preset.sttModels?.[0] ?? 'whisper-large-v3-turbo'}
+                className="provider-url-input"
+                autoComplete="off"
+                spellCheck={false}
+              />
+              {preset.sttModels && preset.sttModels.length > 0 && (
+                <select
+                  className="provider-model-select"
+                  value={sttModel}
+                  onChange={(e) => setSttModel(e.target.value)}
+                >
+                  <option value="">— select or type above —</option>
+                  {preset.sttModels.map((m) => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
+
+          {preset.capabilities.includes('tts') && (
+            <>
+              <div className="provider-field">
+                <label className="provider-label">TTS model</label>
+                <input
+                  type="text"
+                  value={ttsModel}
+                  onChange={(e) => setTtsModel(e.target.value)}
+                  placeholder={preset.ttsModels?.[0] ?? 'tts-1'}
+                  className="provider-url-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {preset.ttsModels && preset.ttsModels.length > 0 && (
+                  <select
+                    className="provider-model-select"
+                    value={ttsModel}
+                    onChange={(e) => setTtsModel(e.target.value)}
+                  >
+                    <option value="">— select or type above —</option>
+                    {preset.ttsModels.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              <div className="provider-field">
+                <label className="provider-label">TTS voice</label>
+                <input
+                  type="text"
+                  value={ttsVoice}
+                  onChange={(e) => setTtsVoice(e.target.value)}
+                  placeholder={preset.ttsVoices?.[0] ?? 'alloy'}
+                  className="provider-url-input"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                {preset.ttsVoices && preset.ttsVoices.length > 0 && (
+                  <select
+                    className="provider-model-select"
+                    value={ttsVoice}
+                    onChange={(e) => setTtsVoice(e.target.value)}
+                  >
+                    <option value="">— select or type above —</option>
+                    {preset.ttsVoices.map((v) => (
+                      <option key={v} value={v}>{v}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </>
+          )}
+
           <div className="provider-field-actions">
             <button
               type="button"

@@ -97,7 +97,7 @@ func Dial(ctx context.Context, hs Handshake, handler DispatchHandler) (*Client, 
 		// Do not include the URL in the error: it contains the connect token.
 		return nil, errors.New("connect to Neutralino extension socket failed")
 	}
-	conn.SetReadLimit(8 << 20)
+	conn.SetReadLimit(64 << 20) // 64 MB — large notes, recordings, and TTS assets
 	return &Client{hs: hs, conn: conn, handler: handler}, nil
 }
 
